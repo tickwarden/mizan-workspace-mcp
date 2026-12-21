@@ -164,13 +164,13 @@ The runtime currently permits `read:user`, `user:email`, `read:org`, `repo`, and
 ## Data and privacy
 
 - State lives under `MIZAN_STATE_DIR` (default `~/.mizan`) with restrictive file modes; back it up as sensitive data.
-- Audit records include tool name, result/latency and a short error code. Arguments, file bodies, variable values, tokens and OAuth credentials are intentionally not logged.
+- Audit records include tool name, result/latency and a short error code. Arguments, file bodies, variable values, tokens and OAuth credentials are intentionally not logged. A bounded heuristic scan may flag prompt-injection-like result text; it records only pattern labels and byte counts, never content, and does not block or sanitize results.
 - The global audit and per-identity HTTP audit use newline JSON hash chains. Files are local and writable by the same OS user; a local administrator can rewrite both the log and its checkpoint.
 - GitHub access tokens from the OAuth exchange are used only to fetch `/user` and optionally `/user/emails`; they are not retained. Our OAuth grant tokens are random values; only hashes are persisted.
 - Session workspace path names are derived from a hash of identity/session, not a username. Keep state storage private and do not point multiple trust domains at a shared writable state directory.
 
 ## Known limits
 
-This first implementation does not yet provide: a production-grade OS/container sandbox; persistent undo/scheduler state; image-search provider integrations; arbitrary transfer-source folders; account provisioning/invite management; or MCP SSE/GET transport. Interactive forms and file shares are HTTP-only, memory-only features and expire on restart. These are intentionally not represented as completed features. Local `/lc` is an informational compatibility page, not the original project's local-account connector semantics.
+This first implementation does not yet provide: a production-grade OS/container sandbox; persistent undo/scheduler state; arbitrary transfer-source folders; account provisioning/invite management; or MCP SSE/GET transport. Interactive forms and file shares are HTTP-only, memory-only features and expire on restart. These are intentionally not represented as completed features. Local `/lc` is an informational compatibility page, not the original project's local-account connector semantics.
 
 See [SECURITY.md](SECURITY.md), [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md), and [docs/STATIC-REVIEW.md](docs/STATIC-REVIEW.md).
