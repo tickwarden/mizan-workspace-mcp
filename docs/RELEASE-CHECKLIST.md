@@ -4,8 +4,9 @@ No GitHub repository, GitHub secret, OAuth App, npm publication, deprecation, or
 
 ## GitHub repository and authentication
 
-- [ ] Confirm GitHub owner/organization and repository visibility (public/private). Proposed slug: `mizan-workspace-mcp`.
-- [ ] Current session has `gh` 2.108.0 installed under `/home/user/.local/bin/gh`; it is not a system package. Two browser/device sign-in attempts used only `repo,workflow` and failed when GitHub's OAuth token request was reset by the network. `gh auth status` confirms no authenticated account; no remote was established.
+- [x] Confirmed target and visibility: `tickwarden/mizan-workspace-mcp`, public.
+- [x] Created the GitHub repository through the GitHub REST API and pushed the initial `main` commit (`c7fbea5`): https://github.com/tickwarden/mizan-workspace-mcp. Remote branch and public repository metadata were verified. No token was written to the project or retained in CLI config.
+- [ ] Future GitHub operations need a new authorized session. `gh` device-login attempts were reset at the OAuth token endpoint; the initial repository operation succeeded using curl-based device flow, an in-memory token, direct API calls and a temporary Git askpass helper, all discarded after the push.
 - [ ] Retry `gh auth login --web --scopes repo,workflow --git-protocol https --hostname github.com` in a normal trusted terminal. Do not add org-admin, delete-repo, package-delete, codespace or unrelated scopes for this repo task.
 - [ ] After sign-in, confirm `gh auth status`; check the owner with `gh api user --jq .login` before creating a remote.
 - [ ] GitHub OAuth Apps are created in the GitHub web UI (Settings → Developer settings → OAuth Apps); `gh auth login` does not create one. Set homepage to the HTTPS public origin and callback to `https://<public-host>/oauth/github/callback`.
@@ -15,7 +16,7 @@ No GitHub repository, GitHub secret, OAuth App, npm publication, deprecation, or
 
 - [ ] Confirm `mizan-workspace-mcp` is still available under the intended npm account. A read-only registry lookup returned 404 during this prep; names can change before release.
 - [ ] Create a granular npm automation/access token limited to publish this exact package; store it as GitHub Actions secret `NPM_TOKEN`. Do not paste it into source, issues, or chat.
-- [x] Local release validation on Node v22.24.0: `npm run check`, `npm test` (12/12), and `npm pack --dry-run` all passed. The npm workflow is manual-only, restricted to publishing from `main`, checks `NPM_TOKEN`, and uses provenance; run it with `publish=false` after the remote exists.
+- [x] Local release validation on Node v22.24.0: `npm run check`, `npm test` (16/16), and `npm pack --dry-run` all passed after the first feature-port batch. The npm workflow is manual-only, restricted to publishing from `main`, checks `NPM_TOKEN`, and uses provenance; run it with `publish=false` after the remote exists.
 - [ ] Only a maintainer should manually run `Manual npm release` with `publish=true`. The workflow checks for `NPM_TOKEN`, deletes the local-only `private` field in its runner, and publishes with npm provenance. No automatic tag/push publication is configured.
 - [ ] Verify the published metadata, tarball contents, provenance and install in a clean environment before announcing or deprecating anything.
 

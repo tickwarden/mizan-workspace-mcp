@@ -10,8 +10,6 @@ function publicIPv4(ip) {
     const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
     return (number & mask) === (base & mask);
   };
-  // Conservative deny ranges: private, loopback, link-local, documentation,
-  // shared-address, benchmarking, multicast and future/reserved ranges.
   const denied = [
     [0x00000000, 8], [0x0a000000, 8], [0x64400000, 10], [0x7f000000, 8],
     [0xa9fe0000, 16], [0xac100000, 12], [0xc0000000, 24], [0xc0000200, 24],
@@ -103,11 +101,12 @@ function requestPinned(url, address, timeoutMs, maxBytes) {
   });
 }
 
-export async function safeFetch(policy, input) {
+export async function safeFetchRaw(policy, input) {
   if (!policy.network.enabled) throw new Error('network_disabled');
   let url = new URL(input);
   if (url.protocol !== 'https:' || url.username || url.password) throw new Error('https_url_without_credentials_required');
   const maxBytes = policy.network.maxBytes;
+  let redirects = 0;
   for (let hop = 0; hop <= 3; hop++) {
     const host = url.hostname.toLowerCase().replace(/\.$/, '');
     if (!policy.network.allowDomains.length || !domainAllowed(host, policy.network.allowDomains)) throw new Error('domain_not_allowlisted');
@@ -119,13 +118,20 @@ export async function safeFetch(policy, input) {
       if (hop === 3) throw new Error('redirect_limit');
       url = new URL(response.redirect);
       if (url.protocol !== 'https:') throw new Error('redirect_scheme_denied');
+      redirects++;
       continue;
     }
     return {
       url: url.href, status: response.status, content_type: response.contentType,
-      headers: response.headers,
-      content: `<untrusted_web_content>${response.body}</untrusted_web_content>`
+      headers: response.headers, body: response.body,
+      bytes: Buffer.byteLength(response.body), redirects
     };
   }
   throw new Error('redirect_limit');
+}
+
+export async function safeFetch(policy, input) {
+  const {body, ...meta} = await safeFetchRaw(policy, input);
+  const escaped = body.replace(/<\/untrusted_web_content/gi, '<\\/untrusted_web_content');
+  return {...meta, content:`<untrusted_web_content>${escaped}</untrusted_web_content>`};
 }

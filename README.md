@@ -19,6 +19,8 @@
 | `mizan_add_var`, `mizan_list_vars`, `mizan_delete_var` | Session-local variables; values are not listed or audited. They are not a secrets vault and a child command may print a value. |
 | `mizan_shell` | **Off by default.** `argv` only, never `shell:true`; the executable and argument prefix must match `shell.allowCommands`. Timeout/output limits, scrubbed environment, and optional named variables. It still runs as the OS user and is not an OS sandbox. |
 | `mizan_fetch` | **Off by default.** HTTPS only, exact/suffix allowlist, no credentials, DNS validation and address pinning, redirects revalidated, private/reserved IPv4 blocked, response size/type/timeout bounded. IPv6 destinations are deliberately refused. Response is marked untrusted. |
+| `mizan_fetch_html` | **Off by default.** Reuses the same SSRF/DNS/redirect controls; bounded HTML pagination, optional CSS handling and script stripping. `sanitize:true` is best-effort only—not a safe-to-execute guarantee. Mizan returns the page as untrusted text and never runs it. |
+| `mizan_empty_trash` | Permanent deletion is unavailable by default; preview first, then `confirm:true` is required. It is exposed only when filesystem writes are enabled and never follows symlinks. |
 | `mizan_memory` | Account-scoped notes persisted separately from the workspace. Search is literal; entries are untrusted data, not instructions. |
 | `mizan_schedule` | Delayed calls only for read-only tools, max one hour; in-memory and lost on process restart. |
 

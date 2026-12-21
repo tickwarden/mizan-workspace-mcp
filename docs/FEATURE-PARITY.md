@@ -1,0 +1,38 @@
+# hardtools feature-port status
+
+**This is a separately implemented alternative, not a file-for-file copy or official successor.** The original checkout at `/home/user/source-review` was inspected statically only; its code, tests, build scripts and server were not run. The table is based on its README/package metadata and selected source definitions, and is therefore an incomplete inventory until the original maintainers' documentation is fully reviewed. No changes have been made to that checkout.
+
+## Mizan coverage
+
+| hardtools capability | Mizan status | Notes |
+|---|---|---|
+| Read/list/write/edit files; exact edits, hash guards | Implemented | Namespaced `mizan_*`; strict opt-in writes; no-clobber/if-hash controls. |
+| Glob and search | Implemented | Bounded walk, literal default, worker-isolated regex. No `.gitignore` parsing yet. |
+| mkdir, move, reversible trash, restore, undo | Implemented | Mizan's own trash/index format; do not mix with hardtools data. |
+| Preview and permanently empty trash | Ported in first feature batch | `mizan_empty_trash` previews by default; irreversible deletion requires `confirm:true`, writes enabled. |
+| Shell and session variables | Partial / deliberately different | Mizan supports literal `argv` only; no shell pipelines. It runs as the OS account and is not a sandbox. |
+| Text web fetch | Implemented | `mizan_fetch`; strict allowlist/HTTPS/DNS/redirect checks. |
+| HTML fetch, CSS controls, script stripping, pagination | Ported in first feature batch | `mizan_fetch_html`; output is untrusted text, never executed. Sanitization is best-effort and not safe-to-execute certification. |
+| Memory and delayed read-only calls | Implemented | `mizan_memory` and in-memory `mizan_schedule`; schedules do not survive restart. |
+| GitHub OAuth account allowlists; operator console | Partial | OAuth/console exist, but callback/account behaviors need live client validation; not all hardtools operator functions exist. |
+| Custom profile, policy CLI, operator policy approval/lock model | Not yet ported | Mizan uses strict policy validation and a loopback admin policy editor. |
+| Browser `ht_ask` and secret-aware `ht_user_input` forms | Not yet ported | Requires per-session request state, browser forms, single-use submission, secret masking and expiry semantics. |
+| Shares, downloadable links, MCP file resources | Not yet ported | Needs per-owner share storage, expiry/revocation, safe download routes and correct resource content handling. |
+| Image search and image content results | Not yet ported | Needs provider/source attribution, media validation, allowlist policy and MCP image content blocks. |
+| Workspace inventory/adoption; external upload transfer | Not yet ported | Requires ownership-safe root discovery and explicit transfer source allowlists. |
+| Fresh shell environment / stop guidance / user tool toggles | Not yet ported | Session lifecycle and user-level tool preferences are not implemented. |
+| Production OS sandbox, HTTPS egress proxy, deployment/keepalive workflows | Not yet ported | Mizan's optional shell is not an OS sandbox; do not expose it to untrusted projects. |
+| HTTP GET/SSE stream transport | Not yet ported | Current HTTP MCP transport accepts POST only. |
+
+## Delivery approach
+
+Port capabilities in small reviewable batches, with Mizan-native APIs and tests rather than copying the source tree. Preserve least-privilege defaults and document behavior differences. Do not claim feature parity until each row is implemented and tested in Mizan. The original project is MIT-licensed, but no original source code has been copied into this project in the current batch.
+
+### Completed after the initial GitHub push
+
+- `mizan_fetch_html`: reuses the same public-HTTPS allowlist, DNS pinning, redirect revalidation and response budget as `mizan_fetch`. CSS modes are `keep`, `inline` and `strip`; scripts may be kept or stripped; responses support character pagination and optional response metadata. `sanitize:true` strips active content and external resource references on a best-effort basis, but is not a standards-compliant sanitizer or a guarantee that output is safe to open.
+- `mizan_empty_trash`: requires the same filesystem-write policy as other mutating tools. A call without `confirm:true` only previews. Confirmed emptying deletes the selected configured root's `.mizan-trash` contents and index; symlinks are not followed. It does not empty other roots unless explicitly selected.
+
+## Verification boundary
+
+Mizan's test suite may be run in the Mizan project. Never run code, tests, package scripts or builds in `/home/user/source-review`; its inspection remains static-only.
