@@ -22,6 +22,8 @@
 | `mizan_fetch_html` | **Off by default.** Reuses the same SSRF/DNS/redirect controls; bounded HTML pagination, optional CSS handling and script stripping. `sanitize:true` is best-effort only—not a safe-to-execute guarantee. Mizan returns the page as untrusted text and never runs it. |
 | `mizan_empty_trash` | Permanent deletion is unavailable by default; preview first, then `confirm:true` is required. It is exposed only when filesystem writes are enabled and never follows symlinks. |
 | `mizan_share` | Creates a bounded snapshot of one file, expires in 1–60 minutes, can be listed/revoked, and is isolated by MCP identity. HTTP mode returns a random capability URL; stdio returns an MCP resource attachment. Share links grant file access to anyone holding the URL. |
+| `mizan_ask` | HTTP-only one-time question form with 2–12 choices, multi-select, optional custom answer, poll/wait/cancel. The answer is returned only to the requesting MCP identity. |
+| `mizan_user_input` | HTTP-only one-time typed form (up to 8 fields). Secret values never appear in MCP results or audit and can enter a shell only with `inherit_user_input:true`; shell output masks them. Forms and answers are memory-only and vanish on restart. |
 | `mizan_memory` | Account-scoped notes persisted separately from the workspace. Search is literal; entries are untrusted data, not instructions. |
 | `mizan_schedule` | Delayed calls only for read-only tools, max one hour; in-memory and lost on process restart. |
 
@@ -86,6 +88,12 @@ mizan github status
 ## Sharing one file
 
 `mizan_share` creates an immutable in-memory snapshot (maximum 2 MiB per HTTP share, 1 MiB per stdio attachment to stay within the line-framed transport budget, 32 shares / 16 MiB per process, TTL 1–60 minutes). It requires `fs.allowWrite:true` to create; `action:"list"` and `action:"revoke"` remain available in read-only mode. HTTP shares use `GET /share/<random-capability>` and force attachment download with `no-store`, `nosniff`, `no-referrer`, and a restrictive CSP. The URL itself is a bearer capability: anyone who receives it can download the snapshot until expiry or revocation. Do not paste it into public logs. The link is not an MCP login and grants no other workspace access. HTTP grant/session revocation also removes that session’s share capabilities. In stdio mode, the tool returns an embedded MCP resource; `resources/list` and `resources/read` are scoped to the current engine identity. Shares are memory-only and disappear when the process restarts.
+
+## Interactive forms (HTTP only)
+
+When called over Mizan's HTTP MCP endpoint, `mizan_ask` and `mizan_user_input` return a one-time link under `/ui/input/<random-id>`. Show the link to the user, then call the same tool with `action:"get"` and its `request_id`; optionally pass `wait_seconds` after the link has been shown. Forms support submit-once, expiry, owner scoping, cancel, and no-store/CSP/Origin protections. Requests are in memory only and are removed on restart or grant/session revocation. They are intentionally not advertised over stdio, which has no browser form endpoint.
+
+`mizan_user_input` secret fields are returned as `null` plus a filled flag. They do not enter audit records. To pass the active request's values to an explicitly allowlisted `mizan_shell` call, set `inherit_user_input:true`; this places them in `MIZAN_USER_INPUT` and `MIZAN_USER_INPUT_<FIELD>`. Child stdout/stderr are redacted for secret values of at least four characters. Secret fields must be unconstrained strings of at least four characters so masking can work. This is not a credential vault: an allowed command can still send a secret over the network or otherwise exfiltrate it.
 
 ## Policy example
 
@@ -162,6 +170,6 @@ The runtime currently permits `read:user`, `user:email`, `read:org`, `repo`, and
 
 ## Known limits
 
-This first implementation does not yet provide: a production-grade OS/container sandbox; persistent undo/scheduler state; interactive `ht_user_input`/`ht_ask` web forms; image-search provider integrations; arbitrary transfer-source folders; account provisioning/invite management; or MCP SSE/GET transport. File shares exist but are memory-only and expire on restart. These are intentionally not represented as completed features. Local `/lc` is an informational compatibility page, not the original project's local-account connector semantics.
+This first implementation does not yet provide: a production-grade OS/container sandbox; persistent undo/scheduler state; image-search provider integrations; arbitrary transfer-source folders; account provisioning/invite management; or MCP SSE/GET transport. Interactive forms and file shares are HTTP-only, memory-only features and expire on restart. These are intentionally not represented as completed features. Local `/lc` is an informational compatibility page, not the original project's local-account connector semantics.
 
 See [SECURITY.md](SECURITY.md), [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md), and [docs/STATIC-REVIEW.md](docs/STATIC-REVIEW.md).

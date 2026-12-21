@@ -16,7 +16,7 @@
 | Memory and delayed read-only calls | Implemented | `mizan_memory` and in-memory `mizan_schedule`; schedules do not survive restart. |
 | GitHub OAuth account allowlists; operator console | Partial | OAuth/console exist, but callback/account behaviors need live client validation; not all hardtools operator functions exist. |
 | Custom profile, policy CLI, operator policy approval/lock model | Not yet ported | Mizan uses strict policy validation and a loopback admin policy editor. |
-| Browser `ht_ask` and secret-aware `ht_user_input` forms | Not yet ported | Requires per-session request state, browser forms, single-use submission, secret masking and expiry semantics. |
+| Browser `ht_ask` and secret-aware `ht_user_input` forms | Implemented in third feature batch | HTTP-only one-time forms, owner-scoped state, expiry/cancel/wait, secret values hidden from MCP and selectively injected into shell with output masking. Memory-only; no stdio form UI. |
 | Shares, downloadable links, MCP file resources | Implemented in second feature batch | `mizan_share` makes short-lived per-engine snapshots; resource list/read are owner-scoped; HTTP links force attachment and are revocable capabilities. Volatile memory store: restart ends every share. |
 | Image search and image content results | Not yet ported | Needs provider/source attribution, media validation, allowlist policy and MCP image content blocks. |
 | Workspace inventory/adoption; external upload transfer | Not yet ported | Requires ownership-safe root discovery and explicit transfer source allowlists. |
@@ -33,9 +33,13 @@ Port capabilities in small reviewable batches, with Mizan-native APIs and tests 
 - `mizan_fetch_html`: reuses the same public-HTTPS allowlist, DNS pinning, redirect revalidation and response budget as `mizan_fetch`. CSS modes are `keep`, `inline` and `strip`; scripts may be kept or stripped; responses support character pagination and optional response metadata. `sanitize:true` strips active content and external resource references on a best-effort basis, but is not a standards-compliant sanitizer or a guarantee that output is safe to open.
 - `mizan_empty_trash`: requires the same filesystem-write policy as other mutating tools. A call without `confirm:true` only previews. Confirmed emptying deletes the selected configured root's `.mizan-trash` contents and index; symlinks are not followed. It does not empty other roots unless explicitly selected.
 
-### Second feature batch (local validation complete; push pending)
+### Second feature batch (pushed to `main`)
 
 - `mizan_share`: owner-scoped short-lived snapshot shares, list/revoke, MCP resource list/read, and HTTP attachment downloads via random capability URL. Memory-only store (restart invalidates shares), 2 MiB/file and 16 MiB total. Anyone holding a public share URL can download that one snapshot until expiry/revocation; it does not grant MCP access.
+
+### Third feature batch (local validation complete; push pending)
+
+- `mizan_ask` and `mizan_user_input`: one-time HTTP forms, multi-choice/custom answers, typed fields, owner-specific reads, cancel, optional wait, secret masking, explicit shell-env inheritance, HTML-escaped forms, Origin validation and strict CSP. No state persistence; HTTP-only; no direct stdio interaction.
 
 ## Verification boundary
 
