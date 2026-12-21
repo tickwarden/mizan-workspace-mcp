@@ -13,7 +13,7 @@ Current state as of 2026-12-21. Publishing and legacy npm deprecation are **not 
 ## Node.js validation
 
 - [x] Node v22.24.0 syntax checks passed.
-- [x] Full test suite passed: 34/34.
+- [x] Full test suite passed: 35/35 after fixing startup-time state-directory resolution exposed by the GitHub Actions run.
 - [x] `npm pack --dry-run` passed after the current feature batch.
 - [ ] Re-run all checks on `main` immediately before publication.
 
