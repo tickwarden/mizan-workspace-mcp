@@ -12,6 +12,7 @@ import {ToolEngine} from './tools.js';
 import {ShareStore} from './share.js';
 import {InputStore} from './input.js';
 import {resolveCimdClient} from './oauth-cimd.js';
+import {WorkspaceStore} from './workspace-store.js';
 import {handleJsonRpc,PROTOCOL,SUPPORTED_PROTOCOLS} from './mcp.js';
 import {StateStore} from './state.js';
 import {atomicWrite} from './paths.js';
@@ -39,7 +40,7 @@ function defaultPolicyPath(p){return p.configFile||envFile();}
 function csrfValid(req,token){return safeEqual(req.headers['x-csrf-token']||'',token);}
 
 export async function startHttpServer(basePolicy,{host=basePolicy.admin.host,port=basePolicy.admin.port,admin=true,oauth=true,cimdResolver=resolveCimdClient}={}){
- const state=new StateStore(), audit=new AuditLog(basePolicy.audit.file||path.join(stateDir(),'audit.jsonl'),basePolicy.audit), shares=new ShareStore(), inputs=new InputStore();
+ const state=new StateStore(), audit=new AuditLog(basePolicy.audit.file||path.join(stateDir(),'audit.jsonl'),basePolicy.audit), shares=new ShareStore(), inputs=new InputStore(), workspaceStore=new WorkspaceStore(stateDir());
  const adminSessions=new Map(), attempts=new Map(), registrations=new Map(), oauthFlows=new Map(), authCodes=new Map(), mcpSessions=new Map(), engines=new Map(), engineGrants=new Map();
  const adminPassword=process.env.MIZAN_ADMIN_PASSWORD;
  if(admin&&!adminPassword)throw new Error('MIZAN_ADMIN_PASSWORD is required to start the admin UI');
@@ -70,8 +71,8 @@ export async function startHttpServer(basePolicy,{host=basePolicy.admin.host,por
 session={sub:grant.sub,login:grant.login,grantSession:grant.session,protocol:negotiated,expires:Date.now()+basePolicy.session.ttlSeconds*1000};
     }
     const fallback=sessionId||'grant-fallback',identity=basePolicy.session.isolateWorkspaces?`${session.sub}:${session.grantSession}:${fallback}`:session.sub,engineIdentity=`${session.sub}:${session.grantSession}:${fallback}`;
-    const dir=path.join(stateDir(),'workspaces',sha(identity).slice(0,32));fs.mkdirSync(dir,{recursive:true,mode:0o700});const policy={...basePolicy,roots:[dir]};
-    let engine=engines.get(engineIdentity);if(!engine){const perAudit=new AuditLog(path.join(stateDir(),'audit','grant-'+sha(engineIdentity).slice(0,32)+'.jsonl'),basePolicy.audit);const scopedAudit={write:event=>{perAudit.write(event);audit.write({...event,scope:sha(engineIdentity).slice(0,12)});},checkpoint:()=>perAudit.checkpoint()};engine=new ToolEngine(policy,scopedAudit,{owner:session.sub,session:fallback,shareOwner:engineIdentity,shares,shareBaseUrl:resourceBase,inputs,inputOwner:engineIdentity,inputBaseUrl:resourceBase});engines.set(engineIdentity,engine);engineGrants.set(engineIdentity,session.grantSession);}
+    const workspace=workspaceStore.open(identity,session.sub),policy={...basePolicy,roots:[workspace.root]};
+    let engine=engines.get(engineIdentity);if(engine){engine.policy=policy;}else{const perAudit=new AuditLog(path.join(stateDir(),'audit','grant-'+sha(engineIdentity).slice(0,32)+'.jsonl'),basePolicy.audit);const scopedAudit={write:event=>{perAudit.write(event);audit.write({...event,scope:sha(engineIdentity).slice(0,12)});},checkpoint:()=>perAudit.checkpoint()};engine=new ToolEngine(policy,scopedAudit,{owner:session.sub,session:fallback,shareOwner:engineIdentity,shares,shareBaseUrl:resourceBase,inputs,inputOwner:engineIdentity,inputBaseUrl:resourceBase,workspaceStore,workspaceIdentity:identity,workspaceId:workspace.id});engines.set(engineIdentity,engine);engineGrants.set(engineIdentity,session.grantSession);}
     const result=await handleJsonRpc(engine,body);if(result===null){res.writeHead(202);return res.end();}const responseHeaders={'mcp-protocol-version':session.protocol||negotiated};if(sessionId)responseHeaders['mcp-session-id']=sessionId;return json(res,200,result,responseHeaders);
    }
    if(u.pathname==='/oauth/authorize'){

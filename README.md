@@ -11,6 +11,9 @@
 | Tool | Capability / default boundary |
 |---|---|
 | `mizan_status` | Effective profile, scoped roots, enabled tools and audit checkpoint; excludes variable values and bearer tokens. |
+| `mizan_workspace` | HTTP-only owner-scoped workspace listing and no-clobber adoption between prior sessions for the same GitHub account. Never lists or adopts another account's workspace. |
+| `mizan_new_environment`, `mizan_stop` | HTTP-only fresh isolated environment with prior files preserved, optional bounded carry-forward, variable/form cleanup, and client-facing end-conversation directive. The tool cannot close the client's chat. |
+| `mizan_list_all_tools`, `mizan_manage_tool` | List enabled/disabled/unavailable tools and save per-account tool preferences. Operator-disabled tools cannot be re-enabled; status and management tools stay on. |
 | `mizan_list`, `mizan_read` | Root-confined listing/read, bounded UTF-8 reads, hidden sensitive paths, symlink/hard-link refusal, SHA-256. |
 | `mizan_write`, `mizan_edit` | Strict opt-in writes, no-clobber create, hash-guarded overwrite, exact-match edit, dry-run, pre-commit concurrent-change check and rollback attempt. A likely-secret pattern scan blocks a few known token/key formats; it is heuristic only. |
 | `mizan_mkdir`, `mizan_move` | Root-confined directory creation and no-overwrite move. |
@@ -34,7 +37,7 @@
 - MCP JSON-RPC over stdio and HTTP POST, protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25`.
 - OAuth authorization-code + PKCE S256; dynamic public-client registration plus Claude CIMD discovery; callbacks are constrained to Claude/ChatGPT, explicitly configured, or loopback redirect URIs. GitHub identity allowlists are required when the GitHub OAuth flow is configured.
 - Short-lived access grants and rotating refresh tokens; grant state stores **hashes**, not bearer values. GitHub OAuth app secret is read from `MIZAN_GITHUB_CLIENT_SECRET`, never the policy file.
-- User and MCP conversation isolation: the client-provided protocol session id is bound to one OAuth grant and stored across server restart. Without a client session id, workspace identity falls back to the OAuth grant session. Sharing one bearer token intentionally shares its grant scope. `session.isolateWorkspaces=false` shares the account root instead of the per-conversation root.
+- User and MCP conversation isolation: the client-provided protocol session id is bound to one OAuth grant and stored across server restart. Without a client session id, workspace identity falls back to the OAuth grant session. HTTP workspace inventory/adoption is scoped to a hashed GitHub owner identity. Per-account tool toggles are persisted under a hashed owner filename and can only narrow the effective operator policy. Sharing one bearer token intentionally shares its grant scope. `session.isolateWorkspaces=false` shares the account root instead of the per-conversation root.
 - Loopback-first admin UI (`/admin`): policy JSON editor with validation, backups, lint findings and restart notice; audit tail; active grant listing/revocation. Password sessions are `HttpOnly`, `SameSite=Strict`, CSRF-protected on mutations, and rate-limited. The console has no public-bind mode by default.
 - `/lc` is a small informational connector handoff page. It is **not** a general OAuth callback or a universal local-account endpoint.
 - CLI: setup, policy validation/lint, tool inventory, audit-chain verification, stdio/HTTP serving, and optional `gh auth status` check.
@@ -177,6 +180,6 @@ The runtime currently permits `read:user`, `user:email`, `read:org`, `repo`, and
 
 ## Known limits
 
-This first implementation does not yet provide: a production-grade OS/container sandbox; persistent undo/scheduler state; workspace inventory/adoption; account provisioning/invite management; or MCP SSE/GET transport. Transfer sources are not arbitrary: operators must explicitly configure absolute source directories in `transfer.sources`. Interactive forms and file shares are HTTP-only, memory-only features and expire on restart. These are intentionally not represented as completed features. Local `/lc` is an informational compatibility page, not the original project's local-account connector semantics.
+This first implementation does not yet provide: a production-grade OS/container sandbox; persistent undo/scheduler state; stdio workspace inventory/adoption; account provisioning/invite management; or MCP SSE/GET transport. Transfer sources are not arbitrary: operators must explicitly configure absolute source directories in `transfer.sources`. Interactive forms and file shares are HTTP-only, memory-only features and expire on restart. These are intentionally not represented as completed features. Local `/lc` is an informational compatibility page, not the original project's local-account connector semantics.
 
 See [SECURITY.md](SECURITY.md), [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md), and [docs/STATIC-REVIEW.md](docs/STATIC-REVIEW.md).
