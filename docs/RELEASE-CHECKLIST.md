@@ -1,6 +1,6 @@
 # Release and migration record
 
-**Current state as of 2026-12-21:** Mizan `0.1.0` is published and the legacy `hardtools` package is deprecated across all published versions. The original `tickwarden/hardtools` README has the approved notice; that repository remains archived. Never put provider tokens in this repository or chat.
+**Current state as of 2026-12-21:** Mizan `0.2.0` is published on npm as `latest` and released as an early-access GitHub release. The legacy `hardtools` package is deprecated across all published versions. The original `tickwarden/hardtools` README has the approved notice; that repository remains archived. Never put provider tokens in this repository or chat.
 
 ## Mizan GitHub and version
 
@@ -25,12 +25,14 @@
 - [x] User authorized one coherent npm `0.2.0` release; registry inspection found only `0.0.0-stage` and `0.1.0`, so unpublished commits will not be reissued as fabricated historical versions.
 - [x] Central schema/policy preflight for every tool, shell-spawn guard, CLI grammar and bounded no-follow policy loading.
 - [x] Added `mizan_workspace_backup` and `mizan_workspace_restore`: account-scoped HMAC manifests, content hashes, bounded payloads, preview-first conflict handling, and no-overwrite restore.
-- [x] Node v22 local verification passed: `npm run verify`, **60/60 tests**, `npm pack --dry-run`, and extracted-tarball CLI/check/test smoke (**60/60**). Cross-version CI and the release workflow must still pass before publication.
-- [ ] Commit and push the reviewed 0.2.0 source to `main`.
-- [ ] CI passes on Node.js 22, 24 and 26, including `npm pack --dry-run`.
-- [ ] Manual npm release workflow succeeds with provenance; confirm signature, attestation and `latest` tag points to `0.2.0`.
-- [ ] Update README/release notes and publish a matching GitHub release/tag.
-- [ ] License remains intentionally undecided; do not infer one from hardtools.
+- [x] Node v22 local verification passed: `npm run verify`, **60/60 tests**, `npm pack --dry-run`, and extracted-published-tarball CLI/check/test smoke (**60/60**).
+- [x] Source pushed to `main` at `3dd585767bba3e28d398dd240f3dd0639dc2d933`; annotated `v0.2.0` tag points to the published source.
+- [x] CI passed on Node.js 22, 24 and 26 with package dry-run: https://github.com/tickwarden/mizan-workspace-mcp/actions/runs/50876565549. Tag CI also passed: https://github.com/tickwarden/mizan-workspace-mcp/actions/runs/50877094701.
+- [x] Manual npm release workflow succeeded with provenance: https://github.com/tickwarden/mizan-workspace-mcp/actions/runs/50876693770. Transparency log entry: https://search.sigstore.dev/?logIndex=4530289654.
+- [x] Registry metadata lists `0.2.0`; `latest` is `0.2.0`. Tarball bytes matched registry `dist.integrity` and `dist.shasum`; extracted package passed its own check and 60 tests.
+- [x] GitHub early-access release published: https://github.com/tickwarden/mizan-workspace-mcp/releases/tag/v0.2.0.
+- [ ] Re-run a clean registry install and `npm audit signatures` after npm's CDN 404 cache expires (the published tarball was fetched with a cache-buster and independently hash-verified).
+- [x] License remains intentionally undecided; no license was inferred from hardtools.
 
 ## Legacy `hardtools` npm deprecation
 
