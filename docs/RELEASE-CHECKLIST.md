@@ -1,29 +1,45 @@
-# Release and account setup checklist
+# Release and migration checklist
 
-No GitHub repository, GitHub secret, OAuth App, npm publication, deprecation, or remote README change has been made. This is a local preparation list; values belong in the provider's secret manager, never in this repository or chat.
+Current state as of 2026-12-21. Publishing and legacy npm deprecation are **not complete**; npm authentication is the remaining blocker. Never put provider tokens in this repository or chat.
 
-## GitHub repository and authentication
+## GitHub project
 
-- [x] Confirmed target and visibility: `tickwarden/mizan-workspace-mcp`, public.
-- [x] Created the GitHub repository through the GitHub REST API and pushed the initial `main` commit (`c7fbea5`): https://github.com/tickwarden/mizan-workspace-mcp. Remote branch and public repository metadata were verified. No token was written to the project or retained in CLI config.
-- [x] Following the operator's no-logout instruction, a new device-flow session is retained outside the project under owner-only permissions; no logout was performed. The access credential and any provider-issued refresh material are never printed or copied into project files. Repository Actions secrets still require a real npm token through the provider UI/API.
-- [ ] Retry `gh auth login --web --scopes repo,workflow --git-protocol https --hostname github.com` in a normal trusted terminal. Do not add org-admin, delete-repo, package-delete, codespace or unrelated scopes for this repo task.
-- [ ] After sign-in, confirm `gh auth status`; check the owner with `gh api user --jq .login` before creating a remote.
-- [ ] GitHub OAuth Apps are created in the GitHub web UI (Settings → Developer settings → OAuth Apps); `gh auth login` does not create one. Set homepage to the HTTPS public origin and callback to `https://<public-host>/oauth/github/callback`.
-- [ ] Put `MIZAN_GITHUB_CLIENT_SECRET` in the runtime provider's secret store. Put only the client ID in the policy. Configure at least one `allowedLogins` or `allowedEmails`; empty allowlists fail closed. Default scope is `read:user`; request `user:email` only for email checks.
+- [x] Public repository created: https://github.com/tickwarden/mizan-workspace-mcp (`main`).
+- [x] Feature-port batches pushed: HTML fetch/trash cleanup (`ac89f5e`), scoped shares (`08c8147`), browser forms (`b74250d`), Wikimedia image search (`c919b25`), and prompt-injection audit indicators (`5bd6a3b`).
+- [x] Latest local `main` and `origin/main` verified equal at `5bd6a3b818d0262e5ecfff1d35321ae5f761b7b4`; working tree was clean at that verification.
+- [x] Retained GitHub session remains outside the project with owner-only file permissions. No logout was performed.
+- [ ] Create a GitHub OAuth App only if a public Mizan service host is configured and live OAuth login is needed. OAuth settings are separate from npm publication.
 
-## npm release workflow
+## Node.js validation
 
-- [ ] Confirm `mizan-workspace-mcp` is still available under the intended npm account. A read-only registry lookup returned 404 during this prep; names can change before release.
-- [ ] Create a granular npm automation/access token limited to publish this exact package; store it as GitHub Actions secret `NPM_TOKEN`. Do not paste it into source, issues, or chat.
-- [x] Local release validation on Node v22.24.0: `npm run check`, `npm test` (24/24), and `npm pack --dry-run` all passed after the second feature-port batch. The npm workflow is manual-only, restricted to publishing from `main`, checks `NPM_TOKEN`, and uses provenance; run it with `publish=false` after the remote exists.
-- [ ] Only a maintainer should manually run `Manual npm release` with `publish=true`. The workflow checks for `NPM_TOKEN`, deletes the local-only `private` field in its runner, and publishes with npm provenance. No automatic tag/push publication is configured.
-- [ ] Verify the published metadata, tarball contents, provenance and install in a clean environment before announcing or deprecating anything.
+- [x] Node v22.24.0 syntax checks passed.
+- [x] Full test suite passed: 34/34.
+- [x] `npm pack --dry-run` passed after the current feature batch.
+- [ ] Re-run all checks on `main` immediately before publication.
 
-## Deprecating the legacy npm package
+## npm package publication
 
-No deprecation has been run. Before one, confirm npm ownership, exact package identity/version range, migration URL, message text and a support/migration window. `hardtools@*` deprecation would affect every consumer and must not be tied automatically to publishing Mizan. A separate manual maintainer action is safer.
+- [x] Package name remains `mizan-workspace-mcp`; the registry lookup returned 404 on 2026-12-21, so it was not published/reserved at that check.
+- [x] Manual-only GitHub Actions workflow exists at `.github/workflows/npm-publish.yml`; it requires dispatch input `publish=true`, `main`, `NPM_TOKEN`, Node 22 checks, and publishes with provenance. No automatic publish on push/tag.
+- [ ] The repository currently has no `NPM_TOKEN` Actions secret; local `npm whoami` returned `ENEEDAUTH`. Operator plans to add a granular npm publish token as the GitHub Actions secret `NPM_TOKEN` (Settings → Secrets and variables → Actions). Do not paste the token in chat or commit it.
+- [ ] Once the secret is available, manually run `Manual npm release` with `publish=true`. Verify successful workflow, registry metadata, tarball/provenance, and install before announcement.
+- [ ] After successful publish, create a GitHub Release/tag for the published version if desired; no tag or GitHub Release has been created yet.
 
-## Archived `hardtools` repository
+## Legacy `hardtools` npm deprecation
 
-The original local checkout `/home/user/source-review` has not been changed. `docs/HARDTOOLS-README-DRAFT.md` is only a proposal. Before unarchiving, editing, pushing, and re-archiving, the maintainer must approve the exact text, branch, and archive timing. Do not imply official succession/endorsement without the original maintainers' approval.
+- [x] Owner approved deprecating **all versions** of `hardtools`.
+- [x] Exact approved message: `This package is deprecated. Mizan Workspace MCP is an independent alternative, not an official successor: https://github.com/tickwarden/mizan-workspace-mcp. The hardtools npm name is not transferred.`
+- [ ] Deprecation has not been run because npm authentication is not configured here. When available, run `npm deprecate 'hardtools@*' '<exact approved message>'` as the npm package owner, then verify all versions' deprecation metadata. This is independent of Mizan publication and does not transfer package ownership/name.
+
+## Original archived `tickwarden/hardtools` repository
+
+- [x] Applied the approved independent-alternative notice to the original README through merged PR #107 (`03d3ae1…`); a follow-up formatting PR #108 (`de9b73e…`) added the approved heading.
+- [x] Original repository is verified archived again after the README updates; archive status was temporarily lifted only for those PR merges.
+- [x] No files, tests, builds, or scripts in `/home/user/source-review` were modified or run; the local checkout remains static-only.
+
+## Remaining release gates
+
+1. Operator adds the npm `NPM_TOKEN` secret and confirms it is ready.
+2. Publish `mizan-workspace-mcp@0.1.0` (or a deliberately selected version) through the manual workflow; verify registry/provenance.
+3. Deprecate all `hardtools` versions using the exact approved message; verify registry metadata.
+4. Recheck GitHub and npm state and report the completed release details.
