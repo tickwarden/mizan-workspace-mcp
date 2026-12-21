@@ -13,7 +13,7 @@
 | `mizan_status` | Effective profile, scoped roots, enabled tools and audit checkpoint; excludes variable values and bearer tokens. |
 | `mizan_audit_export` | Owner-scoped immutable JSONL snapshots, delivered in base64 byte chunks (up to 8 MiB; four snapshots, 15-minute TTL) with a pinned head for offline verification. |
 | `mizan_workspace` | HTTP-only owner-scoped workspace listing and no-clobber adoption between prior sessions for the same GitHub account. Never lists or adopts another account's workspace. |
-| `mizan_workspace_backup` | Owner-scoped persistent snapshot create/list/verify, HMAC-authenticated manifest and per-file SHA-256. Skips sensitive/denied paths, links, hard links and Mizan trash; capped at 5,000 entries, 8 MiB/file, 64 MiB/snapshot and 16 snapshots. Backups are stored locally, unencrypted, in the private state directory. |
+| `mizan_workspace_backup` | Owner-scoped persistent snapshot create/list/verify, HMAC-authenticated manifest and per-file SHA-256. Skips sensitive/denied paths, links, hard links and Mizan trash; capped at 5,000 entries, 8 MiB/file, 64 MiB/snapshot and 16 snapshots. Backups are stored locally, unencrypted, in the private state directory; path filtering is not content-level DLP. |
 | `mizan_workspace_restore` | Verifies the entire backup before planning, previews conflicts by default, and restores only missing files after `confirm:true`. Never overwrites an existing path and enforces the current workspace and write policy. |
 | `mizan_new_environment`, `mizan_stop` | HTTP-only fresh isolated environment with prior files preserved, optional bounded carry-forward, variable/form cleanup, and client-facing end-conversation directive. The tool cannot close the client's chat. |
 | `mizan_list_all_tools`, `mizan_manage_tool` | List enabled/disabled/unavailable tools and save per-account tool preferences. Operator-disabled tools cannot be re-enabled; status and management tools stay on. |
@@ -63,6 +63,12 @@ mizan serve --stdio
 ```
 
 For a source checkout, invoke the CLI with `node src/cli.js` instead of `mizan`.
+
+### Workspace backup and restore
+
+Backups are not automatic and are never uploaded. With `fs.allowWrite:true`, call `mizan_workspace_backup` with `{"action":"create"}`; use `{"action":"list"}` to see owner-scoped snapshots and `{"action":"verify","backup_id":"…"}` to validate every file hash. Backups are stored under `MIZAN_STATE_DIR/backups/` with restrictive permissions and HMAC-authenticated manifests. They are **not encrypted**; keep the state directory on protected storage and offsite-copy it only through your own trusted backup process.
+
+Restore is a separate tool and is hidden when filesystem writes are disabled. Call `mizan_workspace_restore` first with only `backup_id` to see the target root, file count, byte count and conflicts. Review the preview, then call again with `confirm:true`; only missing files are created. Existing files are reported as conflicts and never overwritten. Restore validates the entire snapshot before writing and re-checks each destination. Test a small restore before relying on a backup for disaster recovery.
 
 For a Claude Desktop-style stdio client:
 
