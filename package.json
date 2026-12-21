@@ -1,6 +1,6 @@
 {
   "name": "mizan-workspace-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Policy-first MCP workspace server with admin console, OAuth gateway and CLI",
   "repository": { "type": "git", "url": "https://github.com/tickwarden/mizan-workspace-mcp" },
@@ -8,10 +8,13 @@
   "bugs": { "url": "https://github.com/tickwarden/mizan-workspace-mcp/issues" },
   "type": "module",
   "engines": { "node": ">=22" },
+  "publishConfig": { "access": "public" },
+  "files": ["src/", "tests/", "scripts/", "README.md", "SECURITY.md", "docs/", "mizan.config.example.json"],
   "bin": { "mizan": "src/cli.js" },
   "scripts": {
     "test": "node --test",
-    "check": "for file in src/*.js tests/*.js; do node --check \"$file\" || exit 1; done", 
+    "check": "for file in src/*.js tests/*.js scripts/*.js; do node --check \"$file\" || exit 1; done && node scripts/check-tools.js",
+    "verify": "npm run check && npm test && npm pack --dry-run",
     "start": "node src/cli.js serve"
   }
 }

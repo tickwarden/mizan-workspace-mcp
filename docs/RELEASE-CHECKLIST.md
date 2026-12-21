@@ -20,6 +20,18 @@
 - [x] First publish attempt was rejected with E422 because package provenance required `repository.url`. After adding the exact GitHub repository metadata, the second publish succeeded. The interim staging placeholder was not treated as a release; verification waited until `0.1.0` appeared and `latest` was correct.
 - [x] Node v22.24.0 checks passed: syntax validation, **35/35 tests**, and `npm pack --dry-run`.
 
+## Mizan 0.2.0 hardening release (in progress)
+
+- [x] User authorized one coherent npm `0.2.0` release; registry inspection found only `0.0.0-stage` and `0.1.0`, so unpublished commits will not be reissued as fabricated historical versions.
+- [x] Central schema/policy preflight for every tool, shell-spawn guard, CLI grammar and bounded no-follow policy loading.
+- [x] Added `mizan_workspace_backup` and `mizan_workspace_restore`: account-scoped HMAC manifests, content hashes, bounded payloads, preview-first conflict handling, and no-overwrite restore.
+- [x] Node v22 local verification passed: `npm run verify`, **60/60 tests**, `npm pack --dry-run`, and extracted-tarball CLI/check/test smoke (**60/60**). Cross-version CI and the release workflow must still pass before publication.
+- [ ] Commit and push the reviewed 0.2.0 source to `main`.
+- [ ] CI passes on Node.js 22, 24 and 26, including `npm pack --dry-run`.
+- [ ] Manual npm release workflow succeeds with provenance; confirm signature, attestation and `latest` tag points to `0.2.0`.
+- [ ] Update README/release notes and publish a matching GitHub release/tag.
+- [ ] License remains intentionally undecided; do not infer one from hardtools.
+
 ## Legacy `hardtools` npm deprecation
 
 - [x] Owner approved deprecating **all versions** of `hardtools` and selected the exact message: `This package is deprecated. Mizan Workspace MCP is an independent alternative, not an official successor: https://github.com/tickwarden/mizan-workspace-mcp. The hardtools npm name is not transferred.`

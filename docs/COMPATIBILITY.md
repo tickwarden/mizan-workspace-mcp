@@ -21,7 +21,7 @@ Callback routing is app/client-specific. Do not assume the two ChatGPT callback 
 
 ## MCP transport compatibility
 
-The server negotiates these protocol version strings: `2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25`. It implements initialize, ping, tools/list, tools/call, empty resources/prompts lists, and stdio line framing. HTTP supports JSON POST, authenticated session-bound GET event streams (keepalive only), and DELETE session termination.
+The server negotiates these protocol version strings: `2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25`. It implements initialize, ping, tools/list, tools/call, empty resources/prompts lists, and stdio line framing. HTTP supports JSON POST, authenticated session-bound GET event streams (keepalive only), and DELETE session termination. Every tool call is centrally schema- and policy-preflighted before execution; the CLI rejects malformed command/flag combinations before handlers run.
 
 Not implemented: server-initiated MCP notifications/events, SSE-delivered tool responses or streaming chunks, MCP tasks, elicitation, roots/list or sampling. Clients with mandatory expectations around those surfaces require additional adapters and real client tests. This is intentionally stated rather than approximated as support.
 

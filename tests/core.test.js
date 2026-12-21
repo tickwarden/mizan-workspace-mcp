@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {validatePolicy} from '../src/policy.js';
+import {loadPolicy,validatePolicy} from '../src/policy.js';
 import {resolveSafe} from '../src/paths.js';
 import {AuditLog,verifyAudit} from '../src/audit.js';
 import {ToolEngine} from '../src/tools.js';
@@ -16,6 +16,8 @@ function fixture(t,extra={}){const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'miz
 function text(r){return r.content?.[0]?.text||'';}
 
 test('policy schema is strict, root-scoped and starts least-privilege',t=>{const {root}=fixture(t);const p=validatePolicy({roots:[root]});assert.equal(p.profile,'strict');assert.equal(p.fs.allowWrite,false);assert.equal(p.shell.enabled,false);assert.equal(p.network.enabled,false);assert.throws(()=>validatePolicy({roots:[root],oops:true}),/unknown policy key/);assert.throws(()=>validatePolicy({roots:[os.homedir()]}),/filesystem root or home/);});
+
+test('policy files are bounded regular single-link files and roots must be directories',t=>{const{tmp,root}=fixture(t);const policyFile=path.join(tmp,'policy.json');fs.writeFileSync(policyFile,JSON.stringify({roots:[root]}));assert.equal(loadPolicy(policyFile).roots[0],root);const alias=path.join(tmp,'policy-link.json');fs.symlinkSync(policyFile,alias);assert.throws(()=>loadPolicy(alias),/ELOOP|policy file/);const linked=path.join(tmp,'policy-hardlink.json');fs.linkSync(policyFile,linked);assert.throws(()=>loadPolicy(linked),/bounded regular single-link/);const fileRoot=path.join(tmp,'not-a-directory');fs.writeFileSync(fileRoot,'x');assert.throws(()=>validatePolicy({roots:[fileRoot]}),/workspace roots must be directories/);});
 
 test('path resolver blocks traversal, secret files and symlinks',t=>{const{root,policy}=fixture(t);fs.writeFileSync(path.join(root,'ok.txt'),'ok');fs.writeFileSync(path.join(root,'.env'),'secret');assert.throws(()=>resolveSafe(policy,'../outside'),/outside_roots/);assert.throws(()=>resolveSafe(policy,'.env'),/sensitive_path/);const outside=path.join(path.dirname(root),'outside');fs.writeFileSync(outside,'x');fs.symlinkSync(outside,path.join(root,'escape'));assert.throws(()=>resolveSafe(policy,'escape'),/symlink_refused/);});
 

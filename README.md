@@ -2,7 +2,7 @@
 
 **Mizan** is a separate, dependency-free Node.js MCP workspace server. It has a strict-by-default policy engine, filesystem tools, opt-in literal-argv shell, SSRF-aware HTTPS fetch, per-session MCP identities, a GitHub OAuth gateway, operator console, and CLI. It is not a fork or drop-in rebrand of `hardtools`.
 
-> **Release status:** npm `mizan-workspace-mcp@0.1.0` is published with registry signatures and GitHub Actions provenance; the corresponding GitHub release is marked early-access. The published 0.1.0 release passed 35 tests and CI on Node.js 22, 24 and 26; the current unreleased working tree has expanded OAuth/feature-port tests and must pass CI again before a future release. The original hardtools checkout was inspected statically only. There is no independent human security certification, and the optional shell is not an OS sandbox. Review this code and infrastructure before production use.
+> **Release status:** npm `0.1.0` remains the latest published release while the `0.2.0` hardening release is being verified. This release adds central argument/policy preflight, owner-scoped signed workspace backups, conflict-only restore, and CLI argument validation. Do not install `0.2.0` until the release workflow has passed and the registry lists it. Mizan is not independently security-certified, and optional shell execution is not an OS sandbox; review the deployment and threat model before production use.
 
 ## What is implemented
 
@@ -13,6 +13,8 @@
 | `mizan_status` | Effective profile, scoped roots, enabled tools and audit checkpoint; excludes variable values and bearer tokens. |
 | `mizan_audit_export` | Owner-scoped immutable JSONL snapshots, delivered in base64 byte chunks (up to 8 MiB; four snapshots, 15-minute TTL) with a pinned head for offline verification. |
 | `mizan_workspace` | HTTP-only owner-scoped workspace listing and no-clobber adoption between prior sessions for the same GitHub account. Never lists or adopts another account's workspace. |
+| `mizan_workspace_backup` | Owner-scoped persistent snapshot create/list/verify, HMAC-authenticated manifest and per-file SHA-256. Skips sensitive/denied paths, links, hard links and Mizan trash; capped at 5,000 entries, 8 MiB/file, 64 MiB/snapshot and 16 snapshots. Backups are stored locally, unencrypted, in the private state directory. |
+| `mizan_workspace_restore` | Verifies the entire backup before planning, previews conflicts by default, and restores only missing files after `confirm:true`. Never overwrites an existing path and enforces the current workspace and write policy. |
 | `mizan_new_environment`, `mizan_stop` | HTTP-only fresh isolated environment with prior files preserved, optional bounded carry-forward, variable/form cleanup, and client-facing end-conversation directive. The tool cannot close the client's chat. |
 | `mizan_list_all_tools`, `mizan_manage_tool` | List enabled/disabled/unavailable tools and save per-account tool preferences. Operator-disabled tools cannot be re-enabled; status and management tools stay on. |
 | `mizan_list`, `mizan_read` | Root-confined listing/read, bounded UTF-8 reads, hidden sensitive paths, symlink/hard-link refusal, SHA-256. |
@@ -33,6 +35,12 @@
 | `mizan_memory` | Account-scoped notes persisted separately from the workspace. Search is literal; entries are untrusted data, not instructions. |
 | `mizan_schedule` | Delayed calls only for read-only tools, max one hour; in-memory and lost on process restart. |
 
+### Preflight and operator checks
+
+Every MCP tool call is checked centrally before its handler runs: the tool must be known, enabled and available under current policy; arguments must match its closed JSON schema (required fields, types, enums, bounds, nested fields, and a total size cap); shell calls additionally pass executable/prefix, cwd, timeout and output-limit checks before spawn. Successful and rejected preflight events are recorded without logging argument values. The handler still performs path, network, write and operation-specific checks immediately before side effects; preflight is not a promise against same-UID filesystem races.
+
+CLI commands reject unknown commands, flags, invalid transport combinations, malformed audit options and oversized arguments before command handlers can mutate state or start a server. `npm run verify` runs syntax/schema checks, the regression suite and an npm package dry-run. CI repeats checks across supported Node.js versions and validates the package tarball.
+
 ### Service / operator capabilities
 
 - MCP JSON-RPC over stdio and HTTP Streamable HTTP POST, session-bound GET event stream (keepalive only), and DELETE; protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25`.
@@ -48,7 +56,7 @@
 Requires Node.js 22 or newer. The published package has no third-party runtime dependencies.
 
 ```sh
-npm install --global mizan-workspace-mcp@0.1.0
+npm install --global mizan-workspace-mcp@0.2.0
 mizan init --root /path/to/project
 mizan check
 mizan serve --stdio
@@ -181,6 +189,6 @@ The runtime currently permits `read:user`, `user:email`, `read:org`, `repo`, and
 
 ## Known limits
 
-This first implementation does not yet provide: a production-grade OS/container sandbox; persistent undo/scheduler state; stdio workspace inventory/adoption; account provisioning/invite management; or MCP SSE/GET transport. Transfer sources are not arbitrary: operators must explicitly configure absolute source directories in `transfer.sources`. Interactive forms and file shares are HTTP-only, memory-only features and expire on restart. These are intentionally not represented as completed features. Local `/lc` is an informational compatibility page, not the original project's local-account connector semantics.
+Mizan still does not provide a production-grade OS/container sandbox, durable undo/scheduler state, stdio workspace inventory/adoption, or local account provisioning. HTTP GET/SSE support is keepalive-only; server-initiated notifications and streamed tool responses are not implemented. Transfer sources remain explicit operator allowlists. Interactive forms and file shares are HTTP-only and memory-only, expiring on restart. Workspace backups persist locally but are unencrypted; protect the state directory and test restoration. Local `/lc` is informational, not the original project's local-account connector.
 
 See [SECURITY.md](SECURITY.md), [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md), and [docs/STATIC-REVIEW.md](docs/STATIC-REVIEW.md).

@@ -32,6 +32,7 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
   const roots=raw.roots ?? [cwd]; stringArray(roots,'roots');
   if(!roots.length)throw new Error('at least one workspace root is required');
   const canonical=roots.map(x=>fs.realpathSync(path.resolve(x)));
+  if(canonical.some(root=>!fs.statSync(root).isDirectory()))throw new Error('workspace roots must be directories');
   if (canonical.some(r=>r===path.parse(r).root || r===os.homedir())) throw new Error('root cannot be a filesystem root or home directory');
   if (new Set(canonical).size!==canonical.length) throw new Error('roots must be unique');
   for (const [section,keys] of Object.entries(ALLOWED)) if (raw[section]!==undefined) {
@@ -72,9 +73,8 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
 }
 export function loadPolicy(file=process.env.MIZAN_CONFIG) {
   if (!file) return validatePolicy({roots:(process.env.MIZAN_ROOTS||process.cwd()).split(path.delimiter)});
-  const absolute=path.resolve(file), st=fs.lstatSync(absolute);
-  if (!st.isFile()||st.isSymbolicLink()) throw new Error('policy file must be a regular non-symlink file');
-  const p=validatePolicy(JSON.parse(fs.readFileSync(absolute,'utf8')));if(p.roots.some(root=>within(root,absolute)))throw new Error('policy file must be outside workspace roots');p.configFile=absolute; return p;
+  const absolute=path.resolve(file);let fd;
+  try{fd=fs.openSync(absolute,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));const st=fs.fstatSync(fd);if(!st.isFile()||st.nlink!==1||st.size>1_048_576)throw new Error('policy file must be a bounded regular single-link file');const chunks=[],block=Buffer.alloc(65_536);let total=0,n;while((n=fs.readSync(fd,block,0,block.length,null))>0){total+=n;if(total>1_048_576)throw new Error('policy_file_too_large');chunks.push(Buffer.from(block.subarray(0,n)));}const bytes=Buffer.concat(chunks),raw=bytes.toString('utf8');if(!Buffer.from(raw,'utf8').equals(bytes))throw new Error('policy_file_must_be_utf8');const p=validatePolicy(JSON.parse(raw));if(p.roots.some(root=>within(root,absolute)))throw new Error('policy file must be outside workspace roots');p.configFile=absolute;return p;}finally{if(fd!==undefined)fs.closeSync(fd);}
 }
 export function lintPolicy(p) {
   const a=[];
