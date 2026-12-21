@@ -38,4 +38,6 @@
 
 - No public service host or GitHub OAuth App was configured; hosted-client OAuth flows remain unverified against live Claude/ChatGPT accounts.
 - HTTP MCP transport is POST-only (no GET/SSE). Browser forms and file shares are memory-only and end on restart. Optional shell execution is not an OS sandbox.
+- No license was selected: Mizan has no `LICENSE` file or SPDX `license` field. Do not infer the original project's MIT license. Choose a license before a follow-up release or broad redistribution.
+- The immutable npm `0.1.0` README is the snapshot from the publish commit; the current GitHub README now includes npm installation instructions. Updating the npm page requires a new version (for example, a patch release).
 - Revisit compatibility claims and security posture independently before any production deployment.
