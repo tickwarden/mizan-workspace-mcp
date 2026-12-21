@@ -15,7 +15,7 @@
 | `mizan_write`, `mizan_edit` | Strict opt-in writes, no-clobber create, hash-guarded overwrite, exact-match edit, dry-run, pre-commit concurrent-change check and rollback attempt. A likely-secret pattern scan blocks a few known token/key formats; it is heuristic only. |
 | `mizan_mkdir`, `mizan_move` | Root-confined directory creation and no-overwrite move. |
 | `mizan_trash`, `mizan_trash_list`, `mizan_restore`, `mizan_undo` | Reversible same-filesystem trash and a live-session in-memory undo journal. Undo is not durable across process restart. |
-| `mizan_glob`, `mizan_search` | Bounded path walk, symlink skipping, literal search by default; optional regex runs in a terminable worker with per-file and whole-search budgets. |
+| `mizan_glob`, `mizan_search` | Bounded path walk, symlink skipping, literal search by default; search respects nested `.gitignore` rules unless `respect_gitignore:false`; optional regex runs in a terminable worker with per-file and whole-search budgets. |
 | `mizan_add_var`, `mizan_list_vars`, `mizan_delete_var` | Session-local variables; values are not listed or audited. They are not a secrets vault and a child command may print a value. |
 | `mizan_shell` | **Off by default.** `argv` only, never `shell:true`; the executable and argument prefix must match `shell.allowCommands`. Timeout/output limits, scrubbed environment, and optional named variables. It still runs as the OS user and is not an OS sandbox. |
 | `mizan_fetch` | **Off by default.** HTTPS only, exact/suffix allowlist, no credentials, DNS validation and address pinning, redirects revalidated, private/reserved IPv4 blocked, response size/type/timeout bounded. IPv6 destinations are deliberately refused. Response is marked untrusted. |
