@@ -7,22 +7,25 @@
 | hardtools capability | Mizan status | Notes |
 |---|---|---|
 | Read/list/write/edit files; exact edits, hash guards | Implemented | Namespaced `mizan_*`; strict opt-in writes; no-clobber/if-hash controls. |
-| Glob and search | Implemented | Bounded walk, literal default, worker-isolated regex. No `.gitignore` parsing yet. |
+| Glob and search | Implemented | Bounded walk, literal default, worker-isolated regex; `mizan_search` respects nested `.gitignore` rules by default with an explicit opt-out. Glob output itself does not yet apply ignore files. |
 | mkdir, move, reversible trash, restore, undo | Implemented | Mizan's own trash/index format; do not mix with hardtools data. |
 | Preview and permanently empty trash | Ported in first feature batch | `mizan_empty_trash` previews by default; irreversible deletion requires `confirm:true`, writes enabled. |
-| Shell and session variables | Partial / deliberately different | Mizan supports literal `argv` only; no shell pipelines. It runs as the OS account and is not a sandbox. |
+| Shell and session variables | Partial / deliberately different | Mizan supports literal `argv` and session variables; no shell pipelines, background execution, or workspace shell/container. Shell runs as the OS account and is not a sandbox. |
 | Text web fetch | Implemented | `mizan_fetch`; strict allowlist/HTTPS/DNS/redirect checks. |
 | HTML fetch, CSS controls, script stripping, pagination | Ported in first feature batch | `mizan_fetch_html`; output is untrusted text, never executed. Sanitization is best-effort and not safe-to-execute certification. |
 | Wikimedia Commons image search and bounded previews | Ported in current feature batch | `mizan_image_search`; metadata is untrusted and only small, header-checked JPEG/PNG/WebP thumbnails from fixed Wikimedia hosts can be embedded. |
 | Memory and delayed read-only calls | Implemented | `mizan_memory` and in-memory `mizan_schedule`; schedules do not survive restart. |
-| GitHub OAuth account allowlists; operator console | Partial | OAuth/console exist, but callback/account behaviors need live client validation; not all hardtools operator functions exist. |
+| GitHub OAuth account allowlists; Claude OAuth client discovery; operator console | Partial | GitHub OAuth, DCR and Claude CIMD discovery/authorization are implemented with PKCE and per-grant/session isolation. Live hosted-client flow remains unverified; not all hardtools operator functions exist. |
 | Custom profile, policy CLI, operator policy approval/lock model | Not yet ported | Mizan uses strict policy validation and a loopback admin policy editor. |
 | Browser `ht_ask` and secret-aware `ht_user_input` forms | Implemented in third feature batch | HTTP-only one-time forms, owner-scoped state, expiry/cancel/wait, secret values hidden from MCP and selectively injected into shell with output masking. Memory-only; no stdio form UI. |
 | Shares, downloadable links, MCP file resources | Implemented in second feature batch | `mizan_share` makes short-lived per-engine snapshots; resource list/read are owner-scoped; HTTP links force attachment and are revocable capabilities. Volatile memory store: restart ends every share. |
 | Image search and image content results | Ported in current feature batch | Wikimedia Commons search with source/license metadata and bounded, header-checked raster previews; see `mizan_image_search`. |
 | Workspace inventory/adoption; external upload transfer | Not yet ported | Requires ownership-safe root discovery and explicit transfer source allowlists. |
-| Fresh shell environment / stop guidance / user tool toggles | Not yet ported | Session lifecycle and user-level tool preferences are not implemented. |
-| Production OS sandbox, HTTPS egress proxy, deployment/keepalive workflows | Not yet ported | Mizan's optional shell is not an OS sandbox; do not expose it to untrusted projects. |
+| New shell environment and stop guidance | Not yet ported | Mizan has no per-session environment rotation or client-facing end-conversation directive yet. |
+| Per-user tool toggles and full operator actions | Not yet ported | Mizan has an authenticated admin UI but no per-user tool preferences or chat-driven operator API. |
+| Account-local authentication, invite/password workflows and `/lc` routing | Not yet ported | GitHub OAuth is the only remote identity provider; `/lc` is informational only. |
+| Audit snapshot export and verification workflow | Partial | Mizan has a hash-chained audit log and verifier, but no bounded in-band MCP snapshot export. |
+| Shell container, workspace egress proxy and deployment/keepalive workflows | Not yet ported | Mizan deliberately has no container runtime or deployment automation; shell remains host-authority and opt-in. |
 | HTTP GET/SSE stream transport | Not yet ported | Current HTTP MCP transport accepts POST only. |
 
 ## Delivery approach

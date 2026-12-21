@@ -11,6 +11,7 @@ import {AuditLog} from './audit.js';
 import {ToolEngine} from './tools.js';
 import {ShareStore} from './share.js';
 import {InputStore} from './input.js';
+import {resolveCimdClient} from './oauth-cimd.js';
 import {handleJsonRpc,PROTOCOL,SUPPORTED_PROTOCOLS} from './mcp.js';
 import {StateStore} from './state.js';
 import {atomicWrite} from './paths.js';
@@ -37,7 +38,7 @@ function envFile(){return path.resolve(process.env.MIZAN_CONFIG||path.join(state
 function defaultPolicyPath(p){return p.configFile||envFile();}
 function csrfValid(req,token){return safeEqual(req.headers['x-csrf-token']||'',token);}
 
-export async function startHttpServer(basePolicy,{host=basePolicy.admin.host,port=basePolicy.admin.port,admin=true,oauth=true}={}){
+export async function startHttpServer(basePolicy,{host=basePolicy.admin.host,port=basePolicy.admin.port,admin=true,oauth=true,cimdResolver=resolveCimdClient}={}){
  const state=new StateStore(), audit=new AuditLog(basePolicy.audit.file||path.join(stateDir(),'audit.jsonl'),basePolicy.audit), shares=new ShareStore(), inputs=new InputStore();
  const adminSessions=new Map(), attempts=new Map(), registrations=new Map(), oauthFlows=new Map(), authCodes=new Map(), mcpSessions=new Map(), engines=new Map(), engineGrants=new Map();
  const adminPassword=process.env.MIZAN_ADMIN_PASSWORD;
@@ -76,7 +77,8 @@ session={sub:grant.sub,login:grant.login,grantSession:grant.session,protocol:neg
    if(u.pathname==='/oauth/authorize'){
     if(!oauth||!basePolicy.oauth.githubClientId||!process.env.MIZAN_GITHUB_CLIENT_SECRET||!origin)return json(res,503,{error:'github_oauth_requires_credentials_and_MIZAN_PUBLIC_URL'});
     for(const[k,v]of oauthFlows)if(v.created<Date.now()-600_000)oauthFlows.delete(k);for(const[k,v]of authCodes)if(v.expires<Date.now())authCodes.delete(k);if(oauthFlows.size>=1000)return json(res,429,{error:'oauth_flow_capacity'});
-    const q=u.searchParams,client=state.client(q.get('client_id')),redirect=q.get('redirect_uri'),challenge=q.get('code_challenge');
+    const q=u.searchParams,clientId=q.get('client_id'),redirect=q.get('redirect_uri'),challenge=q.get('code_challenge');let client=state.client(clientId);
+    if(!client&&clientId)client=await cimdResolver(clientId,uri=>allowedRedirect(uri,basePolicy));
     if(!client||!client.redirect_uris.includes(redirect)||q.get('response_type')!=='code'||q.get('code_challenge_method')!=='S256'||!challenge||!/^[A-Za-z0-9_-]{43}$/.test(challenge))return json(res,400,{error:'invalid_request'});
     const flow=random(24),cookie=random(24);oauthFlows.set(flow,{clientId:client.id,redirect,challenge,state:q.get('state')||'',cookie,created:Date.now(),scope:q.get('scope')||''});
     const cb=new URL('/oauth/github/callback',origin);cb.searchParams.set('flow',flow);
@@ -112,7 +114,7 @@ session={sub:grant.sub,login:grant.login,grantSession:grant.session,protocol:neg
     return json(res,400,{error:'unsupported_grant_type'});
    }
    if(u.pathname==='/revoke'&&req.method==='POST'){const b=await formBody(req),token=b.get('token')||'',clientId=b.get('client_id');const fingerprint=sha(token),grant=state.state.grants.find(g=>(g.accessHash===fingerprint||g.refreshHash===fingerprint)&&g.clientId===clientId);if(grant){state.revokeSession(grant.session);for(const[id,s]of mcpSessions)if(s.grantSession===grant.session)mcpSessions.delete(id);for(const[k,g]of engineGrants)if(g===grant.session){engines.delete(k);engineGrants.delete(k);shares.revokeOwner(k);inputs.revokeOwner(k);}}return json(res,200,{});}
-   if(u.pathname==='/.well-known/oauth-authorization-server')return json(res,200,{issuer:origin||`http://127.0.0.1:${port}`,authorization_endpoint:`${origin||`http://127.0.0.1:${port}`}/oauth/authorize`,token_endpoint:`${origin||`http://127.0.0.1:${port}`}/token`,revocation_endpoint:`${origin||`http://127.0.0.1:${port}`}/revoke`,registration_endpoint:`${origin||`http://127.0.0.1:${port}`}/register`,response_types_supported:['code'],grant_types_supported:['authorization_code','refresh_token'],code_challenge_methods_supported:['S256'],token_endpoint_auth_methods_supported:['none'],scopes_supported:['mcp']});
+   if(u.pathname==='/.well-known/oauth-authorization-server')return json(res,200,{issuer:origin||`http://127.0.0.1:${port}`,authorization_endpoint:`${origin||`http://127.0.0.1:${port}`}/oauth/authorize`,token_endpoint:`${origin||`http://127.0.0.1:${port}`}/token`,revocation_endpoint:`${origin||`http://127.0.0.1:${port}`}/revoke`,registration_endpoint:`${origin||`http://127.0.0.1:${port}`}/register`,response_types_supported:['code'],grant_types_supported:['authorization_code','refresh_token'],code_challenge_methods_supported:['S256'],token_endpoint_auth_methods_supported:['none'],client_id_metadata_document_supported:true,scopes_supported:['mcp','offline_access']});
    if(u.pathname==='/.well-known/oauth-protected-resource/mcp')return json(res,200,{resource:`${origin||`http://127.0.0.1:${port}`}/mcp`,authorization_servers:[origin||`http://127.0.0.1:${port}`],bearer_methods_supported:['header']});
    if(u.pathname==='/admin/login'&&req.method==='GET')return html(res,200,`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Mizan Admin · Sign in</title><style>body{font:16px system-ui;background:#101827;color:#e7edf7;max-width:480px;margin:12vh auto;padding:2rem}input,button{font:inherit;padding:.7rem;margin:.4rem 0;width:100%;box-sizing:border-box}button{background:#48d1a0;border:0;font-weight:700}small{color:#abc}</style><h1>Mizan Admin</h1><p>Local operator console. Do not expose without TLS and an upstream access gate.</p><form method="post"><label>Password<br><input name="password" type="password" autocomplete="current-password" required></label><button>Sign in</button></form>`);
    if(u.pathname==='/admin/login'&&req.method==='POST'){

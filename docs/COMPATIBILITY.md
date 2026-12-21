@@ -8,7 +8,7 @@ A local connector is different from a remote connector. Local stdio clients spaw
 
 ## OAuth surface
 
-Mizan advertises the OAuth authorization-server metadata and protected-resource metadata endpoints, dynamic public-client registration, authorization code flow, and PKCE S256. The MCP endpoint expects `Authorization: Bearer` and returns a resource metadata challenge when unauthorized. Redirect URIs are validated against built-in client callback forms, loopback callbacks, or exact operator-configured entries.
+Mizan advertises OAuth authorization-server metadata and protected-resource metadata, dynamic public-client registration (DCR), Claude client-ID metadata documents (CIMD), authorization-code flow, and PKCE S256. Claude CIMD is fetched only from HTTPS metadata URLs on the Claude-owned `claude.ai`/`claude.com` hosts; redirects are refused, metadata is size/time bounded and cached, and every redirect URI is checked against the same exact callback allowlist. The MCP endpoint expects `Authorization: Bearer` and returns a resource-metadata challenge when unauthorized. Redirect URIs are validated against built-in client callback forms, loopback callbacks, or exact operator-configured entries.
 
 | Client family | Common callback family | Expected configuration | Caveat |
 |---|---|---|---|
