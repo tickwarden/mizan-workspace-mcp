@@ -21,6 +21,7 @@
 | `mizan_fetch` | **Off by default.** HTTPS only, exact/suffix allowlist, no credentials, DNS validation and address pinning, redirects revalidated, private/reserved IPv4 blocked, response size/type/timeout bounded. IPv6 destinations are deliberately refused. Response is marked untrusted. |
 | `mizan_fetch_html` | **Off by default.** Reuses the same SSRF/DNS/redirect controls; bounded HTML pagination, optional CSS handling and script stripping. `sanitize:true` is best-effort only—not a safe-to-execute guarantee. Mizan returns the page as untrusted text and never runs it. |
 | `mizan_empty_trash` | Permanent deletion is unavailable by default; preview first, then `confirm:true` is required. It is exposed only when filesystem writes are enabled and never follows symlinks. |
+| `mizan_share` | Creates a bounded snapshot of one file, expires in 1–60 minutes, can be listed/revoked, and is isolated by MCP identity. HTTP mode returns a random capability URL; stdio returns an MCP resource attachment. Share links grant file access to anyone holding the URL. |
 | `mizan_memory` | Account-scoped notes persisted separately from the workspace. Search is literal; entries are untrusted data, not instructions. |
 | `mizan_schedule` | Delayed calls only for read-only tools, max one hour; in-memory and lost on process restart. |
 
@@ -81,6 +82,10 @@ mizan github status
 ```
 
 `mizan init` refuses to overwrite an existing policy. `mizan audit verify` checks order and content hashes; pin `--expect-head` from a trusted channel to detect suffix truncation. A hash chain is tamper-evident, not a signature or remote immutable log.
+
+## Sharing one file
+
+`mizan_share` creates an immutable in-memory snapshot (maximum 2 MiB per HTTP share, 1 MiB per stdio attachment to stay within the line-framed transport budget, 32 shares / 16 MiB per process, TTL 1–60 minutes). It requires `fs.allowWrite:true` to create; `action:"list"` and `action:"revoke"` remain available in read-only mode. HTTP shares use `GET /share/<random-capability>` and force attachment download with `no-store`, `nosniff`, `no-referrer`, and a restrictive CSP. The URL itself is a bearer capability: anyone who receives it can download the snapshot until expiry or revocation. Do not paste it into public logs. The link is not an MCP login and grants no other workspace access. HTTP grant/session revocation also removes that session’s share capabilities. In stdio mode, the tool returns an embedded MCP resource; `resources/list` and `resources/read` are scoped to the current engine identity. Shares are memory-only and disappear when the process restarts.
 
 ## Policy example
 
@@ -157,6 +162,6 @@ The runtime currently permits `read:user`, `user:email`, `read:org`, `repo`, and
 
 ## Known limits
 
-This first implementation does not yet provide: a production-grade OS/container sandbox; persistent undo/scheduler state; interactive `ht_user_input`/`ht_ask` web forms; image-search provider integrations; share/download capability links; arbitrary transfer-source folders; account provisioning/invite management; or MCP SSE/GET transport. These are intentionally not represented as completed features. Local `/lc` is an informational compatibility page, not the original project's local-account connector semantics.
+This first implementation does not yet provide: a production-grade OS/container sandbox; persistent undo/scheduler state; interactive `ht_user_input`/`ht_ask` web forms; image-search provider integrations; arbitrary transfer-source folders; account provisioning/invite management; or MCP SSE/GET transport. File shares exist but are memory-only and expire on restart. These are intentionally not represented as completed features. Local `/lc` is an informational compatibility page, not the original project's local-account connector semantics.
 
 See [SECURITY.md](SECURITY.md), [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md), and [docs/STATIC-REVIEW.md](docs/STATIC-REVIEW.md).

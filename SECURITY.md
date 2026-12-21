@@ -22,6 +22,7 @@ Out of scope: compromised OS/account, kernel or runtime escape, malicious admini
 - HTTP validates the configured `Host`, requires bearer grants at `/mcp`, uses PKCE S256, exact client redirect registration rules and SameSite/CSRF checks for admin mutations. The built-in admin server should bind only to loopback. The app itself does not terminate TLS.
 - OAuth access and refresh bearer strings are random and not persisted; hashes are persisted. GitHub user identity is fetched from GitHub's fixed API hosts; GitHub access token is discarded after identity lookup. MCP session IDs are stored in local state so workspace roots can be resumed after restart; protect that state directory.
 - Audit records form an append-only-by-convention local hash chain and can be verified offline. The process owner can alter the file, remove a suffix, or rewrite the chain unless a trusted checkpoint is held elsewhere. It is tamper-evident, not signed or remotely immutable.
+- `mizan_share` snapshots one explicitly selected file in bounded process memory. Stdio returns an MCP resource; HTTP serves it only through an unguessable, time-limited capability path, with forced attachment headers. The URL grants access to that one snapshot to anyone holding it; HTTP session revocation clears its capabilities, but copied downloads cannot be recalled. Shares are not persisted and vanish on process restart.
 
 ## Risks requiring attention
 

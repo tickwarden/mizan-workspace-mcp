@@ -16,7 +16,7 @@ No GitHub repository, GitHub secret, OAuth App, npm publication, deprecation, or
 
 - [ ] Confirm `mizan-workspace-mcp` is still available under the intended npm account. A read-only registry lookup returned 404 during this prep; names can change before release.
 - [ ] Create a granular npm automation/access token limited to publish this exact package; store it as GitHub Actions secret `NPM_TOKEN`. Do not paste it into source, issues, or chat.
-- [x] Local release validation on Node v22.24.0: `npm run check`, `npm test` (16/16), and `npm pack --dry-run` all passed after the first feature-port batch. The npm workflow is manual-only, restricted to publishing from `main`, checks `NPM_TOKEN`, and uses provenance; run it with `publish=false` after the remote exists.
+- [x] Local release validation on Node v22.24.0: `npm run check`, `npm test` (20/20), and `npm pack --dry-run` all passed after the second feature-port batch. The npm workflow is manual-only, restricted to publishing from `main`, checks `NPM_TOKEN`, and uses provenance; run it with `publish=false` after the remote exists.
 - [ ] Only a maintainer should manually run `Manual npm release` with `publish=true`. The workflow checks for `NPM_TOKEN`, deletes the local-only `private` field in its runner, and publishes with npm provenance. No automatic tag/push publication is configured.
 - [ ] Verify the published metadata, tarball contents, provenance and install in a clean environment before announcing or deprecating anything.
 
