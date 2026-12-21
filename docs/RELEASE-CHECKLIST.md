@@ -22,8 +22,10 @@ Current state as of 2026-12-21. Publishing and legacy npm deprecation are **not 
 
 - [x] Package name remains `mizan-workspace-mcp`; the registry lookup returned 404 on 2026-12-21, so it was not published/reserved at that check.
 - [x] Manual-only GitHub Actions workflow exists at `.github/workflows/npm-publish.yml`; it requires dispatch input `publish=true`, `main`, `NPM_TOKEN`, Node 22 checks, and publishes with provenance. No automatic publish on push/tag.
-- [ ] The repository currently has no `NPM_TOKEN` Actions secret; local `npm whoami` returned `ENEEDAUTH`. Operator plans to add a granular npm publish token as the GitHub Actions secret `NPM_TOKEN` (Settings → Secrets and variables → Actions). Do not paste the token in chat or commit it.
-- [ ] Once the secret is available, manually run `Manual npm release` with `publish=true`. Verify successful workflow, registry metadata, tarball/provenance, and install before announcement.
+- [x] `NPM_TOKEN` is now present as a GitHub Actions secret; only its presence was checked, never its value. Local `npm whoami` remains unauthenticated, by design.
+- [x] First publish attempt (workflow run 50867239346) reached npm but failed with E422 because `package.json` lacked the repository URL required by provenance. No version was published (registry still returned 404); the failed attempt emitted a provenance statement to the transparency log.
+- [x] Added the exact public GitHub `repository.url`, homepage and issues URL to `package.json` to satisfy provenance verification.
+- [ ] Re-run `Manual npm release` with `publish=true` from `main`. Verify successful workflow, registry metadata, tarball/provenance, and install before announcement.
 - [ ] After successful publish, create a GitHub Release/tag for the published version if desired; no tag or GitHub Release has been created yet.
 
 ## Legacy `hardtools` npm deprecation
