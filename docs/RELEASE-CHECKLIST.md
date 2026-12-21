@@ -1,50 +1,41 @@
-# Release and migration checklist
+# Release and migration record
 
-Current state as of 2026-12-21. Publishing and legacy npm deprecation are **not complete**; npm authentication is the remaining blocker. Never put provider tokens in this repository or chat.
+**Current state as of 2026-12-21:** Mizan `0.1.0` is published and the legacy `hardtools` package is deprecated across all published versions. The original `tickwarden/hardtools` README has the approved notice; that repository remains archived. Never put provider tokens in this repository or chat.
 
-## GitHub project
+## Mizan GitHub and version
 
-- [x] Public repository created: https://github.com/tickwarden/mizan-workspace-mcp (`main`).
-- [x] Feature-port batches pushed: HTML fetch/trash cleanup (`ac89f5e`), scoped shares (`08c8147`), browser forms (`b74250d`), Wikimedia image search (`c919b25`), and prompt-injection audit indicators (`5bd6a3b`).
-- [x] Local `main` and `origin/main` were verified equal and clean at code-bearing commit `c479d8643fd01ae5f6075a9c5be88fa1a2211eab`; the CI matrix passed on Node 22, 24 and 26: https://github.com/tickwarden/mizan-workspace-mcp/actions/runs/50866894901. A checklist-only documentation update follows this verification.
-- [x] Retained GitHub session remains outside the project with owner-only file permissions. No logout was performed.
-- [ ] Create a GitHub OAuth App only if a public Mizan service host is configured and live OAuth login is needed. OAuth settings are separate from npm publication.
+- [x] Public repository: https://github.com/tickwarden/mizan-workspace-mcp (`main`). Feature batches include HTML fetch/trash cleanup (`ac89f5e`), scoped shares (`08c8147`), browser forms (`b74250d`), Commons image search (`c919b25`), output injection indicators (`5bd6a3b`), and the HTTP state-directory CI fix (`163f25c`).
+- [x] `main` is published and synchronized; the npm release was built from commit `e9590d1d909f3a13cf0c0472206d67c18c7d568c`.
+- [x] GitHub early-access release/tag `v0.1.0` points to the same published source commit: https://github.com/tickwarden/mizan-workspace-mcp/releases/tag/v0.1.0.
+- [x] CI matrix passed on Node 22, 24 and 26: https://github.com/tickwarden/mizan-workspace-mcp/actions/runs/50866894901. The release workflow also ran syntax checks, tests, and package dry-run on Node 22.
+- [x] The guarded hardtools-deprecation workflow is manual-only. A `confirm_deprecation=false` safety dispatch was skipped without running npm: https://github.com/tickwarden/mizan-workspace-mcp/actions/runs/50866916960.
+- [x] GitHub session credential remains outside the repository with owner-only permissions. No logout was performed.
 
-## Node.js validation
+## npm publication verification
 
-- [x] Node v22.24.0 syntax checks passed.
-- [x] Full test suite passed: 35/35 after fixing startup-time state-directory resolution exposed by the GitHub Actions run.
-- [x] `npm pack --dry-run` passed after the current feature batch.
-- [x] GitHub's manual `Manual npm release` workflow was dispatched with `publish=false` and completed successfully: https://github.com/tickwarden/mizan-workspace-mcp/actions/runs/50866477220. No publication was attempted.
-- [ ] Re-run all checks on `main` immediately before publication.
-
-## npm package publication
-
-- [x] Package name remains `mizan-workspace-mcp`; the registry lookup returned 404 on 2026-12-21, so it was not published/reserved at that check.
-- [x] Manual-only GitHub Actions workflow exists at `.github/workflows/npm-publish.yml`; it requires dispatch input `publish=true`, `main`, `NPM_TOKEN`, Node 22 checks, and publishes with provenance. No automatic publish on push/tag.
-- [x] `NPM_TOKEN` is now present as a GitHub Actions secret; only its presence was checked, never its value. Local `npm whoami` remains unauthenticated, by design.
-- [x] First publish attempt (workflow run 50867239346) reached npm but failed with E422 because `package.json` lacked the repository URL required by provenance. No version was published (registry still returned 404); the failed attempt emitted a provenance statement to the transparency log.
-- [x] Added the exact public GitHub `repository.url`, homepage and issues URL to `package.json` to satisfy provenance verification.
-- [ ] Re-run `Manual npm release` with `publish=true` from `main`. Verify successful workflow, registry metadata, tarball/provenance, and install before announcement.
-- [ ] After successful publish, create a GitHub Release/tag for the published version if desired; no tag or GitHub Release has been created yet.
+- [x] Published `mizan-workspace-mcp@0.1.0`, with `latest` pointing to `0.1.0`. Registry tarball: https://registry.npmjs.org/mizan-workspace-mcp/-/mizan-workspace-mcp-0.1.0.tgz.
+- [x] Provenance succeeded in release workflow run https://github.com/tickwarden/mizan-workspace-mcp/actions/runs/50867461455. Published integrity: `sha512-MoWn1OR+Wm/E/lDh/UW3nXRXPrpXFpT6JkCEU9sd/wN+W2bGS37O2+OU+VOCi+/yyZrAHH3DptDt9JbzX3my0A==`.
+- [x] Clean Node.js 22.24.0 install of `mizan-workspace-mcp@0.1.0` passed with `--engine-strict`; installed `mizan help` ran successfully.
+- [x] `npm audit signatures` on a clean install reported one verified registry signature and one verified attestation.
+- [x] First publish attempt was rejected with E422 because package provenance required `repository.url`. After adding the exact GitHub repository metadata, the second publish succeeded. The interim staging placeholder was not treated as a release; verification waited until `0.1.0` appeared and `latest` was correct.
+- [x] Node v22.24.0 checks passed: syntax validation, **35/35 tests**, and `npm pack --dry-run`.
 
 ## Legacy `hardtools` npm deprecation
 
-- [x] Owner approved deprecating **all versions** of `hardtools`; registry currently reports `hardtools@1.5.45` and no existing deprecation notice.
-- [x] Exact approved message: `This package is deprecated. Mizan Workspace MCP is an independent alternative, not an official successor: https://github.com/tickwarden/mizan-workspace-mcp. The hardtools npm name is not transferred.`
-- [x] Added a separate manual-only workflow `.github/workflows/hardtools-deprecate.yml`; it requires `confirm_deprecation=true`, the `main` branch, and npm credentials. It cannot run implicitly on push. Safety check dispatched with `confirm_deprecation=false` was skipped without executing the npm command: https://github.com/tickwarden/mizan-workspace-mcp/actions/runs/50866916960.
-- [ ] Deprecation has not been run because npm authentication is not configured here. The `NPM_TOKEN` secret must have write/deprecation rights on `hardtools` as well as publish rights on `mizan-workspace-mcp` (or the workflow must be adapted to a separate `HARDTOOLS_DEPRECATE_TOKEN`). After the secret is ready, dispatch `Deprecate legacy hardtools package` with `confirm_deprecation=true` and verify all versions' metadata. This is independent of Mizan publication and does not transfer package ownership/name.
+- [x] Owner approved deprecating **all versions** of `hardtools` and selected the exact message: `This package is deprecated. Mizan Workspace MCP is an independent alternative, not an official successor: https://github.com/tickwarden/mizan-workspace-mcp. The hardtools npm name is not transferred.`
+- [x] Manual workflow `Deprecate legacy hardtools package` succeeded: https://github.com/tickwarden/mizan-workspace-mcp/actions/runs/50868222502.
+- [x] Registry verification found 5 published versions and confirmed every version has the exact approved deprecation message. Latest remains `1.5.45`.
+- [x] Deprecation does **not** transfer the package name, owner, repository or IP to Mizan.
 
-## Original archived `tickwarden/hardtools` repository
+## Original archived repository
 
-- [x] Applied the approved independent-alternative notice to the original README through merged PR #107 (`03d3ae1…`); a follow-up formatting PR #108 (`de9b73e…`) added the approved heading.
-- [x] Original repository is verified archived again after the README updates; archive status was temporarily lifted only for those PR merges.
-- [x] No files, tests, builds, or scripts in `/home/user/source-review` were modified or run; the local checkout remains static-only.
-- [ ] After the npm package is published, update the notice's current “npm package has not yet been published” status through a small PR, then restore the original archive state again.
+- [x] Approved independent-alternative notice applied via merged PR #107; follow-up formatting PR #108 added the section heading.
+- [x] After publication, updated the notice to say npm `0.1.0` is published and added its package link via merged PR #109 (`8d897eb…`).
+- [x] `tickwarden/hardtools` was temporarily unarchived for those PR merges and is verified archived again afterward.
+- [x] `/home/user/source-review` remained static-only: no edits, builds, tests, or scripts were run there.
 
-## Remaining release gates
+## Remaining operational caveats (not publication blockers)
 
-1. Operator adds the npm `NPM_TOKEN` secret and confirms it is ready.
-2. Publish `mizan-workspace-mcp@0.1.0` (or a deliberately selected version) through the manual workflow; verify registry/provenance.
-3. Deprecate all `hardtools` versions using the exact approved message; verify registry metadata.
-4. Recheck GitHub and npm state and report the completed release details.
+- No public service host or GitHub OAuth App was configured; hosted-client OAuth flows remain unverified against live Claude/ChatGPT accounts.
+- HTTP MCP transport is POST-only (no GET/SSE). Browser forms and file shares are memory-only and end on restart. Optional shell execution is not an OS sandbox.
+- Revisit compatibility claims and security posture independently before any production deployment.

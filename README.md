@@ -2,7 +2,7 @@
 
 **Mizan** is a separate, dependency-free Node.js MCP workspace server. It has a strict-by-default policy engine, filesystem tools, opt-in literal-argv shell, SSRF-aware HTTPS fetch, per-session MCP identities, a GitHub OAuth gateway, operator console, and CLI. It is not a fork or drop-in rebrand of `hardtools`.
 
-> **Review status:** pre-release engineering build. The source repository was inspected statically; the repository itself was not run. Mizan's own tests are run separately. Neither project has an independent human security certification here. This is not a sandbox/VM, and no zero-vulnerability claim is made. Do not expose a production service until you independently review this code and infrastructure.
+> **Release status:** npm `mizan-workspace-mcp@0.1.0` is published with registry signatures and GitHub Actions provenance; the corresponding GitHub release is marked early-access. Mizan itself passes 35 tests and CI on Node.js 22, 24 and 26. The original hardtools checkout was inspected statically only. There is no independent human security certification, and the optional shell is not an OS sandbox. Review this code and infrastructure before production use.
 
 ## What is implemented
 
@@ -40,14 +40,16 @@
 
 ## Quick start
 
-Requires Node.js 22 or newer. No package install or third-party runtime dependencies are needed.
+Requires Node.js 22 or newer. The published package has no third-party runtime dependencies.
 
 ```sh
-cd mizan-workspace-mcp
-node src/cli.js init --root /path/to/project
-node src/cli.js check
-node src/cli.js serve --stdio
+npm install --global mizan-workspace-mcp@0.1.0
+mizan init --root /path/to/project
+mizan check
+mizan serve --stdio
 ```
+
+For a source checkout, invoke the CLI with `node src/cli.js` instead of `mizan`.
 
 For a Claude Desktop-style stdio client:
 
