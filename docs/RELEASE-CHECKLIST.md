@@ -6,7 +6,7 @@ Current state as of 2026-12-21. Publishing and legacy npm deprecation are **not 
 
 - [x] Public repository created: https://github.com/tickwarden/mizan-workspace-mcp (`main`).
 - [x] Feature-port batches pushed: HTML fetch/trash cleanup (`ac89f5e`), scoped shares (`08c8147`), browser forms (`b74250d`), Wikimedia image search (`c919b25`), and prompt-injection audit indicators (`5bd6a3b`).
-- [x] Latest local `main` and `origin/main` verified equal at `163f25c77e248fc88afec554567f4c193f3ce5ea`; working tree was clean at that verification.
+- [x] Latest local `main` and `origin/main` verified equal at `06e1496eb6e85425ffc7978590f1c791287e4f64`; CI passed on Node 22, 24 and 26. The tree was clean at that verification.
 - [x] Retained GitHub session remains outside the project with owner-only file permissions. No logout was performed.
 - [ ] Create a GitHub OAuth App only if a public Mizan service host is configured and live OAuth login is needed. OAuth settings are separate from npm publication.
 
