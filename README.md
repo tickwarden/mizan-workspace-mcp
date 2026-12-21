@@ -2,7 +2,7 @@
 
 **Mizan** is a separate, dependency-free Node.js MCP workspace server. It has a strict-by-default policy engine, filesystem tools, opt-in literal-argv shell, SSRF-aware HTTPS fetch, per-session MCP identities, a GitHub OAuth gateway, operator console, and CLI. It is not a fork or drop-in rebrand of `hardtools`.
 
-> **Release status:** npm `0.1.0` remains the latest published release while the `0.2.0` hardening release is being verified. This release adds central argument/policy preflight, owner-scoped signed workspace backups, conflict-only restore, and CLI argument validation. Do not install `0.2.0` until the release workflow has passed and the registry lists it. Mizan is not independently security-certified, and optional shell execution is not an OS sandbox; review the deployment and threat model before production use.
+> **Release status:** This source tree targets `0.2.0`; always check npm and the GitHub release page before treating a source commit as a published package. The release adds central argument/policy preflight, owner-scoped signed workspace backups, conflict-only restore, and CLI argument validation. Mizan is not independently security-certified, and optional shell execution is not an OS sandbox; review the deployment and threat model before production use.
 
 ## What is implemented
 
