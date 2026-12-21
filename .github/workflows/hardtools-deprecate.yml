@@ -1,0 +1,45 @@
+name: Deprecate legacy hardtools package
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_deprecation:
+        description: "Deprecate every published hardtools version with the pre-approved migration notice"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hardtools-deprecation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deprecate:
+    if: ${{ inputs.confirm_deprecation }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: Verify main branch and npm authorization
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "Deprecation is allowed only from main; no package metadata was changed." >&2
+            exit 1
+          fi
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "NPM_TOKEN repository secret is missing; no package metadata was changed." >&2
+            exit 1
+          fi
+      - name: Deprecate all hardtools versions
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          DEPRECATION_MESSAGE: "This package is deprecated. Mizan Workspace MCP is an independent alternative, not an official successor: https://github.com/tickwarden/mizan-workspace-mcp. The hardtools npm name is not transferred."
+        run: npm deprecate 'hardtools@*' "$DEPRECATION_MESSAGE"
