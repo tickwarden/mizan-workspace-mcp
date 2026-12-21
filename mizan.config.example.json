@@ -38,5 +38,6 @@
   },
   "admin": { "host": "127.0.0.1", "port": 8787 },
   "session": { "isolateWorkspaces": true, "ttlSeconds": 3600 },
-  "tools": { "disabled": [] }
+  "tools": { "disabled": [] },
+  "transfer": { "sources": [] }
 }

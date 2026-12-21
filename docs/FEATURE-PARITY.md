@@ -20,7 +20,8 @@
 | Browser `ht_ask` and secret-aware `ht_user_input` forms | Implemented in third feature batch | HTTP-only one-time forms, owner-scoped state, expiry/cancel/wait, secret values hidden from MCP and selectively injected into shell with output masking. Memory-only; no stdio form UI. |
 | Shares, downloadable links, MCP file resources | Implemented in second feature batch | `mizan_share` makes short-lived per-engine snapshots; resource list/read are owner-scoped; HTTP links force attachment and are revocable capabilities. Volatile memory store: restart ends every share. |
 | Image search and image content results | Ported in current feature batch | Wikimedia Commons search with source/license metadata and bounded, header-checked raster previews; see `mizan_image_search`. |
-| Workspace inventory/adoption; external upload transfer | Not yet ported | Requires ownership-safe root discovery and explicit transfer source allowlists. |
+| Workspace inventory/adoption | Not yet ported | Requires ownership-safe root discovery and session-root adoption rules. |
+| External upload transfer | Implemented | `mizan_transfer_file` is hidden unless explicit absolute `transfer.sources` directories are configured; regular files only, symlinks/hardlinks refused, writes stay within the destination root and honor hash/size guards. |
 | New shell environment and stop guidance | Not yet ported | Mizan has no per-session environment rotation or client-facing end-conversation directive yet. |
 | Per-user tool toggles and full operator actions | Not yet ported | Mizan has an authenticated admin UI but no per-user tool preferences or chat-driven operator API. |
 | Account-local authentication, invite/password workflows and `/lc` routing | Not yet ported | GitHub OAuth is the only remote identity provider; `/lc` is informational only. |

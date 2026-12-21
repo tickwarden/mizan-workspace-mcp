@@ -3,7 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {toolDefinitions} from './tools.js';
 
-const ROOT_KEYS = new Set(['profile','roots','fs','shell','network','audit','oauth','admin','session','tools']);
+const ROOT_KEYS = new Set(['profile','roots','fs','shell','network','audit','oauth','admin','session','tools','transfer']);
 const ALLOWED = {
   fs: new Set(['maxReadBytes','maxWriteBytes','maxEntries','allowWrite','denyRead','denyWrite','sensitiveGlobs']),
   shell: new Set(['enabled','allowCommands','timeoutMs','maxOutputBytes','maxConcurrent','envAllow']),
@@ -12,7 +12,8 @@ const ALLOWED = {
   oauth: new Set(['githubClientId','githubScopes','allowedLogins','allowedEmails','requireVerifiedEmail','redirectUris']),
   admin: new Set(['host','port']),
   session: new Set(['isolateWorkspaces','ttlSeconds']),
-  tools: new Set(['disabled'])
+  tools: new Set(['disabled']),
+  transfer: new Set(['sources'])
 };
 export const DEFAULTS = Object.freeze({
   profile:'strict', maxReadBytes:1_048_576, maxWriteBytes:524_288, maxEntries:5_000,
@@ -45,7 +46,8 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
     oauth:{githubScopes:[...DEFAULTS.githubScopes],allowedLogins:[],allowedEmails:[],requireVerifiedEmail:false,redirectUris:[],...(raw.oauth??{})},
     admin:{host:'127.0.0.1',port:8787,...(raw.admin??{})},
     session:{isolateWorkspaces:DEFAULTS.sessionIsolation,ttlSeconds:43200,...(raw.session??{})},
-    tools:{disabled:[],...(raw.tools??{})}
+    tools:{disabled:[],...(raw.tools??{})},
+    transfer:{sources:[],...(raw.transfer??{})}
   };
   for (const [k,v] of Object.entries({maxReadBytes:p.fs.maxReadBytes,maxWriteBytes:p.fs.maxWriteBytes,maxEntries:p.fs.maxEntries,'shell.timeoutMs':p.shell.timeoutMs,'shell.maxOutputBytes':p.shell.maxOutputBytes,'shell.maxConcurrent':p.shell.maxConcurrent,'admin.port':p.admin.port,'session.ttlSeconds':p.session.ttlSeconds,'audit.maxBytes':p.audit.maxBytes,'network.maxBytes':p.network.maxBytes,'network.timeoutMs':p.network.timeoutMs})) int(v,k);
   if(p.session.ttlSeconds>7*24*60*60||p.fs.maxReadBytes>64*1024*1024||p.fs.maxWriteBytes>16*1024*1024||p.fs.maxEntries>100_000||p.shell.timeoutMs>120_000||p.shell.maxConcurrent>8||p.shell.maxOutputBytes>16*1024*1024||p.network.maxBytes>16*1024*1024||p.network.timeoutMs>60_000)throw new Error('configured resource budget exceeds hard ceiling');
@@ -53,7 +55,8 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
   for (const k of ['allowCommands','envAllow']) stringArray(p.shell[k],`shell.${k}`);
   for (const k of ['allowDomains','denyDomains']) stringArray(p.network[k],`network.${k}`);
   for (const k of ['allowedLogins','allowedEmails','githubScopes','redirectUris']) stringArray(p.oauth[k],`oauth.${k}`);
-  stringArray(p.tools.disabled,'tools.disabled');
+  stringArray(p.tools.disabled,'tools.disabled');stringArray(p.transfer.sources,'transfer.sources');
+  const transferRoots=p.transfer.sources.map(source=>{if(!path.isAbsolute(source))throw new Error('transfer.sources entries must be absolute paths');const absolute=path.resolve(source),st=fs.lstatSync(absolute);if(!st.isDirectory()||st.isSymbolicLink())throw new Error('transfer source must be a real directory');const canonicalSource=fs.realpathSync(absolute);if(canonicalSource===path.parse(canonicalSource).root||canonicalSource===os.homedir())throw new Error('transfer source cannot be a filesystem root or home directory');if(canonical.some(root=>within(root,canonicalSource)||within(canonicalSource,root)))throw new Error('transfer source must not overlap a workspace root');return canonicalSource;});if(new Set(transferRoots).size!==transferRoots.length)throw new Error('transfer.sources must be unique');p.transfer.sources=transferRoots;
   const knownTools=new Set(toolDefinitions().map(x=>x.name));for(const name of p.tools.disabled)if(!knownTools.has(name))throw new Error(`unknown tool in tools.disabled: ${name}`);
   if(typeof p.audit.failClosed!=='boolean'||typeof p.oauth.requireVerifiedEmail!=='boolean'||typeof p.session.isolateWorkspaces!=='boolean')throw new Error('audit.failClosed, oauth.requireVerifiedEmail and session.isolateWorkspaces must be booleans');
   if(typeof p.admin.host!=='string'||!p.admin.host.trim()||p.admin.port>65535)throw new Error('admin host/port invalid');

@@ -2,7 +2,7 @@
 
 **Mizan** is a separate, dependency-free Node.js MCP workspace server. It has a strict-by-default policy engine, filesystem tools, opt-in literal-argv shell, SSRF-aware HTTPS fetch, per-session MCP identities, a GitHub OAuth gateway, operator console, and CLI. It is not a fork or drop-in rebrand of `hardtools`.
 
-> **Release status:** npm `mizan-workspace-mcp@0.1.0` is published with registry signatures and GitHub Actions provenance; the corresponding GitHub release is marked early-access. Mizan itself passes 35 tests and CI on Node.js 22, 24 and 26. The original hardtools checkout was inspected statically only. There is no independent human security certification, and the optional shell is not an OS sandbox. Review this code and infrastructure before production use.
+> **Release status:** npm `mizan-workspace-mcp@0.1.0` is published with registry signatures and GitHub Actions provenance; the corresponding GitHub release is marked early-access. The published 0.1.0 release passed 35 tests and CI on Node.js 22, 24 and 26; the current unreleased working tree has expanded OAuth/feature-port tests and must pass CI again before a future release. The original hardtools checkout was inspected statically only. There is no independent human security certification, and the optional shell is not an OS sandbox. Review this code and infrastructure before production use.
 
 ## What is implemented
 
@@ -18,6 +18,7 @@
 | `mizan_glob`, `mizan_search` | Bounded path walk, symlink skipping, literal search by default; search respects nested `.gitignore` rules unless `respect_gitignore:false`; optional regex runs in a terminable worker with per-file and whole-search budgets. |
 | `mizan_add_var`, `mizan_list_vars`, `mizan_delete_var` | Session-local variables; values are not listed or audited. They are not a secrets vault and a child command may print a value. |
 | `mizan_shell` | **Off by default.** `argv` only, never `shell:true`; the executable and argument prefix must match `shell.allowCommands`. Timeout/output limits, scrubbed environment, and optional named variables. It still runs as the OS user and is not an OS sandbox. |
+| `mizan_transfer_file` | Optional explicit `transfer.sources` directories; copies only regular, non-symlink, single-link files into a workspace with size limits and hash-guarded replacement. Hidden unless at least one external source directory is configured and filesystem writes are enabled. |
 | `mizan_fetch` | **Off by default.** HTTPS only, exact/suffix allowlist, no credentials, DNS validation and address pinning, redirects revalidated, private/reserved IPv4 blocked, response size/type/timeout bounded. IPv6 destinations are deliberately refused. Response is marked untrusted. |
 | `mizan_fetch_html` | **Off by default.** Reuses the same SSRF/DNS/redirect controls; bounded HTML pagination, optional CSS handling and script stripping. `sanitize:true` is best-effort only—not a safe-to-execute guarantee. Mizan returns the page as untrusted text and never runs it. |
 | `mizan_image_search` | **Off by default.** Searches Wikimedia Commons metadata; optionally attaches up to three small, header-checked JPEG/PNG/WebP previews. Allowlist `commons.wikimedia.org` and `upload.wikimedia.org`; metadata and licensing are untrusted—verify the source page and reuse terms. |
@@ -31,7 +32,7 @@
 ### Service / operator capabilities
 
 - MCP JSON-RPC over stdio and HTTP POST, protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25`.
-- OAuth authorization-code + PKCE S256; dynamic public-client registration constrained to Claude, ChatGPT, explicitly configured, or loopback redirect URIs. GitHub identity allowlists are optional; no GitHub OAuth scopes are requested unless the operator configures client credentials and enables that flow.
+- OAuth authorization-code + PKCE S256; dynamic public-client registration plus Claude CIMD discovery; callbacks are constrained to Claude/ChatGPT, explicitly configured, or loopback redirect URIs. GitHub identity allowlists are required when the GitHub OAuth flow is configured.
 - Short-lived access grants and rotating refresh tokens; grant state stores **hashes**, not bearer values. GitHub OAuth app secret is read from `MIZAN_GITHUB_CLIENT_SECRET`, never the policy file.
 - User and MCP conversation isolation: the client-provided protocol session id is bound to one OAuth grant and stored across server restart. Without a client session id, workspace identity falls back to the OAuth grant session. Sharing one bearer token intentionally shares its grant scope. `session.isolateWorkspaces=false` shares the account root instead of the per-conversation root.
 - Loopback-first admin UI (`/admin`): policy JSON editor with validation, backups, lint findings and restart notice; audit tail; active grant listing/revocation. Password sessions are `HttpOnly`, `SameSite=Strict`, CSRF-protected on mutations, and rate-limited. The console has no public-bind mode by default.
@@ -115,9 +116,12 @@ When called over Mizan's HTTP MCP endpoint, `mizan_ask` and `mizan_user_input` r
     "allowedLogins": ["alice"],
     "allowedEmails": [],
     "requireVerifiedEmail": false
-  }
+  },
+  "transfer": { "sources": ["/home/alice/approved-uploads"] }
 }
 ```
+
+`transfer.sources` accepts existing absolute directories only; they cannot overlap a workspace root or be a symlink. The copy action takes an absolute source file path and uses the same filesystem-write policy, workspace path guards and `maxWriteBytes` ceiling.
 
 The `strict` profile forcibly defaults file writes, shell and networking off unless explicitly set. `balanced` and `open` are labels for operator intent; they do not silently enable capabilities. You still set each capability explicitly. Keep `/admin` bound to loopback.
 
@@ -173,6 +177,6 @@ The runtime currently permits `read:user`, `user:email`, `read:org`, `repo`, and
 
 ## Known limits
 
-This first implementation does not yet provide: a production-grade OS/container sandbox; persistent undo/scheduler state; arbitrary transfer-source folders; account provisioning/invite management; or MCP SSE/GET transport. Interactive forms and file shares are HTTP-only, memory-only features and expire on restart. These are intentionally not represented as completed features. Local `/lc` is an informational compatibility page, not the original project's local-account connector semantics.
+This first implementation does not yet provide: a production-grade OS/container sandbox; persistent undo/scheduler state; workspace inventory/adoption; account provisioning/invite management; or MCP SSE/GET transport. Transfer sources are not arbitrary: operators must explicitly configure absolute source directories in `transfer.sources`. Interactive forms and file shares are HTTP-only, memory-only features and expire on restart. These are intentionally not represented as completed features. Local `/lc` is an informational compatibility page, not the original project's local-account connector semantics.
 
 See [SECURITY.md](SECURITY.md), [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md), and [docs/STATIC-REVIEW.md](docs/STATIC-REVIEW.md).
