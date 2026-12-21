@@ -11,6 +11,7 @@
 | Tool | Capability / default boundary |
 |---|---|
 | `mizan_status` | Effective profile, scoped roots, enabled tools and audit checkpoint; excludes variable values and bearer tokens. |
+| `mizan_audit_export` | Owner-scoped immutable JSONL snapshots, delivered in base64 byte chunks (up to 8 MiB; four snapshots, 15-minute TTL) with a pinned head for offline verification. |
 | `mizan_workspace` | HTTP-only owner-scoped workspace listing and no-clobber adoption between prior sessions for the same GitHub account. Never lists or adopts another account's workspace. |
 | `mizan_new_environment`, `mizan_stop` | HTTP-only fresh isolated environment with prior files preserved, optional bounded carry-forward, variable/form cleanup, and client-facing end-conversation directive. The tool cannot close the client's chat. |
 | `mizan_list_all_tools`, `mizan_manage_tool` | List enabled/disabled/unavailable tools and save per-account tool preferences. Operator-disabled tools cannot be re-enabled; status and management tools stay on. |
@@ -174,7 +175,7 @@ The runtime currently permits `read:user`, `user:email`, `read:org`, `repo`, and
 
 - State lives under `MIZAN_STATE_DIR` (default `~/.mizan`) with restrictive file modes; back it up as sensitive data.
 - Audit records include tool name, result/latency and a short error code. Arguments, file bodies, variable values, tokens and OAuth credentials are intentionally not logged. A bounded heuristic scan may flag prompt-injection-like result text; it records only pattern labels and byte counts, never content, and does not block or sanitize results.
-- The global audit and per-identity HTTP audit use newline JSON hash chains. Files are local and writable by the same OS user; a local administrator can rewrite both the log and its checkpoint.
+- The global audit and per-identity HTTP audit use newline JSON hash chains. Files are local and writable by the same OS user; a local administrator can rewrite both the log and its checkpoint. `mizan_audit_export` returns a snapshot's exact bytes in sequential base64 chunks; verify the reconstructed file with `mizan audit verify FILE --expect-head HASH`.
 - GitHub access tokens from the OAuth exchange are used only to fetch `/user` and optionally `/user/emails`; they are not retained. Our OAuth grant tokens are random values; only hashes are persisted.
 - Session workspace path names are derived from a hash of identity/session, not a username. Keep state storage private and do not point multiple trust domains at a shared writable state directory.
 

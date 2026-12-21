@@ -25,7 +25,7 @@
 | New shell environment and stop guidance | Implemented for HTTP | `mizan_new_environment` rotates to a persisted per-session root and preserves the old environment; `mizan_stop` clears session variables/forms and returns a directive without pretending to close the client chat. |
 | Per-user tool toggles and full operator actions | Partial | Mizan now persists owner-scoped tool preferences that can only narrow operator policy; chat-driven account/invite/password operations remain unported. |
 | Account-local authentication, invite/password workflows and `/lc` routing | Not yet ported | GitHub OAuth is the only remote identity provider; `/lc` is informational only. |
-| Audit snapshot export and verification workflow | Partial | Mizan has a hash-chained audit log and verifier, but no bounded in-band MCP snapshot export. |
+| Audit snapshot export and verification workflow | Implemented with limits | `mizan_audit_export` streams a fixed per-engine JSONL snapshot in bounded base64 chunks (8 MiB maximum, four active snapshots, 15-minute TTL); CLI verification supports pinning the exported head. |
 | Shell container, workspace egress proxy and deployment/keepalive workflows | Not yet ported | Mizan deliberately has no container runtime or deployment automation; shell remains host-authority and opt-in. |
 | HTTP GET/SSE stream transport | Not yet ported | Current HTTP MCP transport accepts POST only. |
 

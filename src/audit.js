@@ -22,6 +22,6 @@ export class AuditLog {
     try{if(this.file){const st=fs.lstatSync(this.file);if(!st.isFile()||st.isSymbolicLink()||st.nlink!==1)throw new Error('audit identity changed');if(st.size+Buffer.byteLength(row)>this.maxBytes)throw new Error('audit maxBytes reached');const fd=fs.openSync(this.file,fs.constants.O_WRONLY|fs.constants.O_APPEND|(fs.constants.O_NOFOLLOW??0));try{fs.writeSync(fd,row);fs.fsyncSync(fd);}finally{fs.closeSync(fd);}}this.prev=digest;this.seq++;return digest;}
     catch(e){if(this.failClosed)throw new Error(`audit_write_failed: ${e.message}`);return null;}
   }
-  export(){return this.file?fs.readFileSync(this.file,'utf8'):'';}
+  export(){if(!this.file)return'';const fd=fs.openSync(this.file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));try{const st=fs.fstatSync(fd);if(!st.isFile()||st.nlink!==1||st.size>this.maxBytes)throw new Error('audit_export_file_unsafe_or_too_large');return fs.readFileSync(fd,'utf8');}finally{fs.closeSync(fd);}}
   checkpoint(){return{entries:this.seq,head:this.prev};}
 }
