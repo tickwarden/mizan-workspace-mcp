@@ -35,7 +35,7 @@
 
 ### Service / operator capabilities
 
-- MCP JSON-RPC over stdio and HTTP POST, protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25`.
+- MCP JSON-RPC over stdio and HTTP Streamable HTTP POST, session-bound GET event stream (keepalive only), and DELETE; protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25`.
 - OAuth authorization-code + PKCE S256; dynamic public-client registration plus Claude CIMD discovery; callbacks are constrained to Claude/ChatGPT, explicitly configured, or loopback redirect URIs. GitHub identity allowlists are required when the GitHub OAuth flow is configured.
 - Short-lived access grants and rotating refresh tokens; grant state stores **hashes**, not bearer values. GitHub OAuth app secret is read from `MIZAN_GITHUB_CLIENT_SECRET`, never the policy file.
 - User and MCP conversation isolation: the client-provided protocol session id is bound to one OAuth grant and stored across server restart. Without a client session id, workspace identity falls back to the OAuth grant session. HTTP workspace inventory/adoption is scoped to a hashed GitHub owner identity. Per-account tool toggles are persisted under a hashed owner filename and can only narrow the effective operator policy. Sharing one bearer token intentionally shares its grant scope. `session.isolateWorkspaces=false` shares the account root instead of the per-conversation root.
@@ -159,7 +159,7 @@ For the admin password, prefer a derived hash in the environment rather than a r
 
 Set `oauth.githubClientId`, at least one explicit `allowedLogins` or `allowedEmails` entry, and scopes in the policy. Empty allowlists are rejected when GitHub OAuth is fully configured; `allowedLogins:["*"]` is an explicit all-account opt-in. The callback registered with GitHub is exactly `https://mcp.example.org/oauth/github/callback`. If there is no client ID, secret or public URL, GitHub OAuth is disabled and `/oauth/authorize` fails closed. HTTP requests to `/mcp` require `Authorization: Bearer …`; OAuth clients discover metadata at `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource/mcp`.
 
-The server currently accepts JSON POST requests only at `/mcp`; it does not implement server-initiated SSE, MCP tasks, batch notifications, or a GET event stream. Clients that require those features are not compatible yet. See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) before choosing Claude or ChatGPT remote connectors.
+The server accepts JSON POST, authenticated GET event streams (keepalive comments only), and DELETE session requests at `/mcp`. It does not deliver server-initiated SSE messages, MCP tasks, batch notifications, or streaming tool responses. Clients that require those features are not compatible yet. See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) before choosing Claude or ChatGPT remote connectors.
 
 ### Least-privilege GitHub scopes
 

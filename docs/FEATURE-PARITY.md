@@ -27,7 +27,7 @@
 | Account-local authentication, invite/password workflows and `/lc` routing | Not yet ported | GitHub OAuth is the only remote identity provider; `/lc` is informational only. |
 | Audit snapshot export and verification workflow | Implemented with limits | `mizan_audit_export` streams a fixed per-engine JSONL snapshot in bounded base64 chunks (8 MiB maximum, four active snapshots, 15-minute TTL); CLI verification supports pinning the exported head. |
 | Shell container, workspace egress proxy and deployment/keepalive workflows | Not yet ported | Mizan deliberately has no container runtime or deployment automation; shell remains host-authority and opt-in. |
-| HTTP GET/SSE stream transport | Not yet ported | Current HTTP MCP transport accepts POST only. |
+| HTTP GET/SSE stream transport | Partial | Authenticated, session-bound GET opens a keepalive-only SSE stream; DELETE closes that MCP session. No server-initiated MCP notifications or streaming tool responses. |
 
 ## Delivery approach
 
