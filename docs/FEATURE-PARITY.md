@@ -13,6 +13,7 @@
 | Shell and session variables | Partial / deliberately different | Mizan supports literal `argv` only; no shell pipelines. It runs as the OS account and is not a sandbox. |
 | Text web fetch | Implemented | `mizan_fetch`; strict allowlist/HTTPS/DNS/redirect checks. |
 | HTML fetch, CSS controls, script stripping, pagination | Ported in first feature batch | `mizan_fetch_html`; output is untrusted text, never executed. Sanitization is best-effort and not safe-to-execute certification. |
+| Wikimedia Commons image search and bounded previews | Ported in current feature batch | `mizan_image_search`; metadata is untrusted and only small, header-checked JPEG/PNG/WebP thumbnails from fixed Wikimedia hosts can be embedded. |
 | Memory and delayed read-only calls | Implemented | `mizan_memory` and in-memory `mizan_schedule`; schedules do not survive restart. |
 | GitHub OAuth account allowlists; operator console | Partial | OAuth/console exist, but callback/account behaviors need live client validation; not all hardtools operator functions exist. |
 | Custom profile, policy CLI, operator policy approval/lock model | Not yet ported | Mizan uses strict policy validation and a loopback admin policy editor. |
@@ -31,6 +32,7 @@ Port capabilities in small reviewable batches, with Mizan-native APIs and tests 
 ### Completed after the initial GitHub push
 
 - `mizan_fetch_html`: reuses the same public-HTTPS allowlist, DNS pinning, redirect revalidation and response budget as `mizan_fetch`. CSS modes are `keep`, `inline` and `strip`; scripts may be kept or stripped; responses support character pagination and optional response metadata. `sanitize:true` strips active content and external resource references on a best-effort basis, but is not a standards-compliant sanitizer or a guarantee that output is safe to open.
+- `mizan_image_search`: calls the public Wikimedia Commons API and optionally returns at most three bounded raster previews; the network policy must allow `commons.wikimedia.org` and the thumbnail host. Preview response bytes are capped, non-HTTPS/foreign hosts and non-raster formats are refused, dimensions are checked from image headers, and SVG/animated formats are not embedded. Always verify source attribution and licensing separately.
 - `mizan_empty_trash`: requires the same filesystem-write policy as other mutating tools. A call without `confirm:true` only previews. Confirmed emptying deletes the selected configured root's `.mizan-trash` contents and index; symlinks are not followed. It does not empty other roots unless explicitly selected.
 
 ### Second feature batch (pushed to `main`)

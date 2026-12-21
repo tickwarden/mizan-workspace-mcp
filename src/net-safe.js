@@ -44,7 +44,7 @@ async function resolvePublic(host) {
   return addresses;
 }
 
-function requestPinned(url, address, timeoutMs, maxBytes) {
+function requestPinned(url, address, timeoutMs, maxBytes, {allowImages=false}={}) {
   return new Promise((resolve, reject) => {
     let settled = false;
     const finish = (fn, value) => {
@@ -58,7 +58,7 @@ function requestPinned(url, address, timeoutMs, maxBytes) {
       port: url.port || 443, path: url.pathname + url.search, method: 'GET',
       headers: {
         'user-agent': 'mizan-workspace-mcp/0.1',
-        accept: 'text/plain,text/html,application/json,application/xml,*/*;q=0.2',
+        accept: allowImages ? 'image/jpeg,image/png,image/webp' : 'text/plain,text/html,application/json,application/xml,*/*;q=0.2',
         'accept-encoding': 'identity', connection: 'close'
       },
       lookup: (_host, options, callback) => {
@@ -73,7 +73,7 @@ function requestPinned(url, address, timeoutMs, maxBytes) {
         return finish(resolve, { redirect: new URL(response.headers.location, url).href });
       }
       const contentType = String(response.headers['content-type'] || '').toLowerCase();
-      if (!/^text\//.test(contentType) && !/(json|xml|javascript)/.test(contentType)) {
+      if (!/^text\//.test(contentType) && !/(json|xml|javascript)/.test(contentType) && !(allowImages && /^image\/(?:jpeg|png|webp)$/.test(contentType))) {
         response.resume();
         return finish(reject, new Error('unsupported_content_type'));
       }
@@ -88,10 +88,10 @@ function requestPinned(url, address, timeoutMs, maxBytes) {
         if (size > maxBytes) return req.destroy(new Error('response_too_large'));
         chunks.push(chunk);
       });
-      response.on('end', () => finish(resolve, {
-        status, contentType, body: Buffer.concat(chunks).toString('utf8'),
+      response.on('end', () => { const bodyBuffer=Buffer.concat(chunks); finish(resolve, {
+        status, contentType, bodyBuffer, body: bodyBuffer.toString('utf8'),
         headers: { 'last-modified': response.headers['last-modified'] || null }
-      }));
+      }); });
       response.on('error', error => finish(reject, error));
     });
     const totalTimer = setTimeout(() => req.destroy(new Error('network_total_timeout')), timeoutMs);
@@ -101,11 +101,11 @@ function requestPinned(url, address, timeoutMs, maxBytes) {
   });
 }
 
-export async function safeFetchRaw(policy, input) {
+export async function safeFetchRaw(policy, input, {maxBytes:requestedMax,allowImages=false}={}) {
   if (!policy.network.enabled) throw new Error('network_disabled');
   let url = new URL(input);
   if (url.protocol !== 'https:' || url.username || url.password) throw new Error('https_url_without_credentials_required');
-  const maxBytes = policy.network.maxBytes;
+  const maxBytes = Math.min(policy.network.maxBytes, requestedMax??policy.network.maxBytes);
   let redirects = 0;
   for (let hop = 0; hop <= 3; hop++) {
     const host = url.hostname.toLowerCase().replace(/\.$/, '');
@@ -113,7 +113,7 @@ export async function safeFetchRaw(policy, input) {
     if (policy.network.denyDomains.some(item => domainAllowed(host, [item]))) throw new Error('domain_denied');
     if (url.port && url.port !== '443' && !policy.network.ports.includes(Number(url.port))) throw new Error('port_denied');
     const addresses = await resolvePublic(host);
-    const response = await requestPinned(url, addresses[0], policy.network.timeoutMs, maxBytes);
+    const response = await requestPinned(url, addresses[0], policy.network.timeoutMs, maxBytes, {allowImages});
     if (response.redirect) {
       if (hop === 3) throw new Error('redirect_limit');
       url = new URL(response.redirect);
@@ -123,15 +123,15 @@ export async function safeFetchRaw(policy, input) {
     }
     return {
       url: url.href, status: response.status, content_type: response.contentType,
-      headers: response.headers, body: response.body,
-      bytes: Buffer.byteLength(response.body), redirects
+      headers: response.headers, body: response.body, ...(allowImages?{body_bytes:response.bodyBuffer}:{}),
+      bytes: response.bodyBuffer.length, redirects
     };
   }
   throw new Error('redirect_limit');
 }
 
 export async function safeFetch(policy, input) {
-  const {body, ...meta} = await safeFetchRaw(policy, input);
+  const {body,body_bytes,...meta} = await safeFetchRaw(policy, input);
   const escaped = body.replace(/<\/untrusted_web_content/gi, '<\\/untrusted_web_content');
   return {...meta, content:`<untrusted_web_content>${escaped}</untrusted_web_content>`};
 }
