@@ -6,7 +6,7 @@ Current state as of 2026-12-21. Publishing and legacy npm deprecation are **not 
 
 - [x] Public repository created: https://github.com/tickwarden/mizan-workspace-mcp (`main`).
 - [x] Feature-port batches pushed: HTML fetch/trash cleanup (`ac89f5e`), scoped shares (`08c8147`), browser forms (`b74250d`), Wikimedia image search (`c919b25`), and prompt-injection audit indicators (`5bd6a3b`).
-- [x] Latest local `main` and `origin/main` verified equal at `06e1496eb6e85425ffc7978590f1c791287e4f64`; CI passed on Node 22, 24 and 26. The tree was clean at that verification.
+- [x] Local `main` and `origin/main` were verified equal and clean at code-bearing commit `c479d8643fd01ae5f6075a9c5be88fa1a2211eab`; the CI matrix passed on Node 22, 24 and 26: https://github.com/tickwarden/mizan-workspace-mcp/actions/runs/50866894901. A checklist-only documentation update follows this verification.
 - [x] Retained GitHub session remains outside the project with owner-only file permissions. No logout was performed.
 - [ ] Create a GitHub OAuth App only if a public Mizan service host is configured and live OAuth login is needed. OAuth settings are separate from npm publication.
 
@@ -28,9 +28,9 @@ Current state as of 2026-12-21. Publishing and legacy npm deprecation are **not 
 
 ## Legacy `hardtools` npm deprecation
 
-- [x] Owner approved deprecating **all versions** of `hardtools`.
+- [x] Owner approved deprecating **all versions** of `hardtools`; registry currently reports `hardtools@1.5.45` and no existing deprecation notice.
 - [x] Exact approved message: `This package is deprecated. Mizan Workspace MCP is an independent alternative, not an official successor: https://github.com/tickwarden/mizan-workspace-mcp. The hardtools npm name is not transferred.`
-- [x] Added a separate manual-only workflow `.github/workflows/hardtools-deprecate.yml`; it requires `confirm_deprecation=true`, the `main` branch, and npm credentials. It cannot run implicitly on push.
+- [x] Added a separate manual-only workflow `.github/workflows/hardtools-deprecate.yml`; it requires `confirm_deprecation=true`, the `main` branch, and npm credentials. It cannot run implicitly on push. Safety check dispatched with `confirm_deprecation=false` was skipped without executing the npm command: https://github.com/tickwarden/mizan-workspace-mcp/actions/runs/50866916960.
 - [ ] Deprecation has not been run because npm authentication is not configured here. The `NPM_TOKEN` secret must have write/deprecation rights on `hardtools` as well as publish rights on `mizan-workspace-mcp` (or the workflow must be adapted to a separate `HARDTOOLS_DEPRECATE_TOKEN`). After the secret is ready, dispatch `Deprecate legacy hardtools package` with `confirm_deprecation=true` and verify all versions' metadata. This is independent of Mizan publication and does not transfer package ownership/name.
 
 ## Original archived `tickwarden/hardtools` repository
