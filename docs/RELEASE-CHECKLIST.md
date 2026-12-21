@@ -6,7 +6,7 @@ Current state as of 2026-12-21. Publishing and legacy npm deprecation are **not 
 
 - [x] Public repository created: https://github.com/tickwarden/mizan-workspace-mcp (`main`).
 - [x] Feature-port batches pushed: HTML fetch/trash cleanup (`ac89f5e`), scoped shares (`08c8147`), browser forms (`b74250d`), Wikimedia image search (`c919b25`), and prompt-injection audit indicators (`5bd6a3b`).
-- [x] Latest local `main` and `origin/main` verified equal at `5bd6a3b818d0262e5ecfff1d35321ae5f761b7b4`; working tree was clean at that verification.
+- [x] Latest local `main` and `origin/main` verified equal at `163f25c77e248fc88afec554567f4c193f3ce5ea`; working tree was clean at that verification.
 - [x] Retained GitHub session remains outside the project with owner-only file permissions. No logout was performed.
 - [ ] Create a GitHub OAuth App only if a public Mizan service host is configured and live OAuth login is needed. OAuth settings are separate from npm publication.
 
@@ -15,6 +15,7 @@ Current state as of 2026-12-21. Publishing and legacy npm deprecation are **not 
 - [x] Node v22.24.0 syntax checks passed.
 - [x] Full test suite passed: 35/35 after fixing startup-time state-directory resolution exposed by the GitHub Actions run.
 - [x] `npm pack --dry-run` passed after the current feature batch.
+- [x] GitHub's manual `Manual npm release` workflow was dispatched with `publish=false` and completed successfully: https://github.com/tickwarden/mizan-workspace-mcp/actions/runs/50866477220. No publication was attempted.
 - [ ] Re-run all checks on `main` immediately before publication.
 
 ## npm package publication
