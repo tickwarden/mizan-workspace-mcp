@@ -38,6 +38,7 @@ Current state as of 2026-12-21. Publishing and legacy npm deprecation are **not 
 - [x] Applied the approved independent-alternative notice to the original README through merged PR #107 (`03d3ae1…`); a follow-up formatting PR #108 (`de9b73e…`) added the approved heading.
 - [x] Original repository is verified archived again after the README updates; archive status was temporarily lifted only for those PR merges.
 - [x] No files, tests, builds, or scripts in `/home/user/source-review` were modified or run; the local checkout remains static-only.
+- [ ] After the npm package is published, update the notice's current “npm package has not yet been published” status through a small PR, then restore the original archive state again.
 
 ## Remaining release gates
 
