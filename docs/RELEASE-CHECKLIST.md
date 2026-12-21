@@ -13,8 +13,10 @@
 
 ## npm publication verification
 
-- [x] Published `mizan-workspace-mcp@0.1.0`, with `latest` pointing to `0.1.0`. Registry tarball: https://registry.npmjs.org/mizan-workspace-mcp/-/mizan-workspace-mcp-0.1.0.tgz.
-- [x] Provenance succeeded in release workflow run https://github.com/tickwarden/mizan-workspace-mcp/actions/runs/50867461455. Published integrity: `sha512-MoWn1OR+Wm/E/lDh/UW3nXRXPrpXFpT6JkCEU9sd/wN+W2bGS37O2+OU+VOCi+/yyZrAHH3DptDt9JbzX3my0A==`.
+- [x] Initial public release `mizan-workspace-mcp@0.1.0` published; it was `latest` at that time. Registry tarball: https://registry.npmjs.org/mizan-workspace-mcp/-/mizan-workspace-mcp-0.1.0.tgz.
+- [x] 0.1.0 provenance succeeded in release workflow run https://github.com/tickwarden/mizan-workspace-mcp/actions/runs/50867461455. Published integrity: `sha512-MoWn1OR+Wm/E/lDh/UW3nXRXPrpXFpT6JkCEU9sd/wN+W2bGS37O2+OU+VOCi+/yyZrAHH3DptDt9JbzX3my0A==`.
+- [x] Published `mizan-workspace-mcp@0.2.0`; registry reports `latest: 0.2.0`. Tarball: https://registry.npmjs.org/mizan-workspace-mcp/-/mizan-workspace-mcp-0.2.0.tgz; integrity `sha512-CAuq8hTUcqkIh/YB5tsvuSlUnD0Sp0Sr6Skav4Z//iLqJAGi8i4KxMGzu8Xtv24P4q0craIoSORMroZQrdocjw==`; shasum `39152c9f0a1559ecafdddbfe5dc2ce881881dbde`.
+- [x] 0.2.0 release provenance succeeded in workflow run https://github.com/tickwarden/mizan-workspace-mcp/actions/runs/50876693770; transparency entry https://search.sigstore.dev/?logIndex=4530289654.
 - [x] Clean Node.js 22.24.0 install of `mizan-workspace-mcp@0.1.0` passed with `--engine-strict`; installed `mizan help` ran successfully.
 - [x] `npm audit signatures` on a clean install reported one verified registry signature and one verified attestation.
 - [x] First publish attempt was rejected with E422 because package provenance required `repository.url`. After adding the exact GitHub repository metadata, the second publish succeeded. The interim staging placeholder was not treated as a release; verification waited until `0.1.0` appeared and `latest` was correct.
@@ -31,7 +33,7 @@
 - [x] Manual npm release workflow succeeded with provenance: https://github.com/tickwarden/mizan-workspace-mcp/actions/runs/50876693770. Transparency log entry: https://search.sigstore.dev/?logIndex=4530289654.
 - [x] Registry metadata lists `0.2.0`; `latest` is `0.2.0`. Tarball bytes matched registry `dist.integrity` and `dist.shasum`; extracted package passed its own check and 60 tests.
 - [x] GitHub early-access release published: https://github.com/tickwarden/mizan-workspace-mcp/releases/tag/v0.2.0.
-- [ ] Re-run a clean registry install and `npm audit signatures` after npm's CDN 404 cache expires (the published tarball was fetched with a cache-buster and independently hash-verified).
+- [x] After the stale CDN 404 cache expired, a clean Node.js 22 registry install of `0.2.0` passed `mizan help`; `npm audit signatures` verified one registry signature and one provenance attestation.
 - [x] License remains intentionally undecided; no license was inferred from hardtools.
 
 ## Legacy `hardtools` npm deprecation
@@ -51,7 +53,7 @@
 ## Remaining operational caveats (not publication blockers)
 
 - No public service host or GitHub OAuth App was configured; hosted-client OAuth flows remain unverified against live Claude/ChatGPT accounts.
-- HTTP MCP transport is POST-only (no GET/SSE). Browser forms and file shares are memory-only and end on restart. Optional shell execution is not an OS sandbox.
+- HTTP MCP transport supports authenticated POST, session-bound keepalive-only GET/SSE and DELETE; it still has no server-initiated MCP notifications or streamed tool responses. Browser forms and file shares are memory-only and end on restart. Optional shell execution is not an OS sandbox.
 - No license was selected: Mizan has no `LICENSE` file or SPDX `license` field. Do not infer the original project's MIT license. Choose a license before a follow-up release or broad redistribution.
 - The immutable npm `0.1.0` README is the snapshot from the publish commit; the current GitHub README now includes npm installation instructions. Updating the npm page requires a new version (for example, a patch release).
 - Revisit compatibility claims and security posture independently before any production deployment.
