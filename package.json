@@ -1,0 +1,14 @@
+{
+  "name": "mizan-workspace-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Policy-first MCP workspace server with admin console, OAuth gateway and CLI",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "bin": { "mizan": "src/cli.js" },
+  "scripts": {
+    "test": "node --test",
+    "check": "for file in src/*.js tests/*.js; do node --check \"$file\" || exit 1; done", 
+    "start": "node src/cli.js serve"
+  }
+}

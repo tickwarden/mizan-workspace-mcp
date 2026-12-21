@@ -1,0 +1,42 @@
+{
+  "profile": "strict",
+  "roots": ["/path/to/your/project"],
+  "fs": {
+    "maxReadBytes": 1048576,
+    "maxWriteBytes": 524288,
+    "maxEntries": 5000,
+    "allowWrite": false,
+    "denyRead": [],
+    "denyWrite": [],
+    "sensitiveGlobs": []
+  },
+  "shell": {
+    "enabled": false,
+    "allowCommands": [],
+    "timeoutMs": 15000,
+    "maxOutputBytes": 64000,
+    "maxConcurrent": 2,
+    "envAllow": ["PATH", "LANG", "LC_ALL"]
+  },
+  "network": {
+    "enabled": false,
+    "allowDomains": [],
+    "denyDomains": ["localhost", "*.localhost", "*.local", "*.internal"],
+    "schemes": ["https"],
+    "ports": [443],
+    "maxBytes": 1048576,
+    "timeoutMs": 10000
+  },
+  "audit": { "file": null, "failClosed": true, "maxBytes": 67108864 },
+  "oauth": {
+    "githubClientId": "",
+    "githubScopes": ["read:user"],
+    "allowedLogins": [],
+    "allowedEmails": [],
+    "requireVerifiedEmail": false,
+    "redirectUris": []
+  },
+  "admin": { "host": "127.0.0.1", "port": 8787 },
+  "session": { "isolateWorkspaces": true, "ttlSeconds": 3600 },
+  "tools": { "disabled": [] }
+}

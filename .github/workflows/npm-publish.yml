@@ -1,0 +1,56 @@
+name: Manual npm release
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish this package to npm after verification"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: npm-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: Verify source and tests
+        run: |
+          npm run check
+          npm test
+          npm pack --dry-run
+      - name: Allow package publication in this runner only
+        run: npm pkg delete private
+      - name: Verify release branch and publish credentials
+        if: ${{ inputs.publish }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "Publishing is allowed only from main; no package was published." >&2
+            exit 1
+          fi
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "NPM_TOKEN repository secret is missing; no package was published." >&2
+            exit 1
+          fi
+      - name: Publish with provenance
+        if: ${{ inputs.publish }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --provenance --access public
+      - name: Report verification-only run
+        if: ${{ !inputs.publish }}
+        run: echo "Verification completed. No npm publication was requested."

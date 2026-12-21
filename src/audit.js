@@ -1,0 +1,27 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import {atomicWrite} from './paths.js';
+
+const ZERO='0'.repeat(64);
+const hash=o=>crypto.createHash('sha256').update(JSON.stringify(o)).digest('hex');
+export function verifyAudit(text,expectedHead) {
+  let prev=ZERO,seq=0;
+  try { for(const line of text.split('\n').filter(Boolean)){const row=JSON.parse(line),{hash:claimed,...body}=row;if(body.seq!==seq||body.prev!==prev||hash(body)!==claimed)return{ok:false,entries:seq,reason:'chain mismatch',brokenAt:seq};prev=claimed;seq++;} }
+  catch(e){return{ok:false,entries:seq,reason:`invalid JSON: ${e.message}`,brokenAt:seq};}
+  if(expectedHead&&expectedHead!==prev)return{ok:false,entries:seq,head:prev,reason:'checkpoint mismatch'};
+  return{ok:true,entries:seq,head:prev};
+}
+export class AuditLog {
+  constructor(file,{failClosed=true,maxBytes=64*1024*1024}={}) {
+    this.file=file?path.resolve(file):null;this.failClosed=failClosed;this.maxBytes=maxBytes;this.prev=ZERO;this.seq=0;
+    if(this.file){fs.mkdirSync(path.dirname(this.file),{recursive:true,mode:0o700});try{const st=fs.lstatSync(this.file);if(!st.isFile()||st.isSymbolicLink()||st.nlink!==1)throw new Error('audit file must be a regular single-link file');const v=verifyAudit(fs.readFileSync(this.file,'utf8'));if(!v.ok)throw new Error(`audit chain invalid: ${v.reason}`);this.prev=v.head;this.seq=v.entries;fs.chmodSync(this.file,0o600);}catch(e){if(e.code!=='ENOENT')throw e;fs.writeFileSync(this.file,'',{mode:0o600,flag:'wx'});}}
+  }
+  write(event) {
+    const body={seq:this.seq,at:new Date().toISOString(),prev:this.prev,...event};const digest=hash(body);const row=JSON.stringify({...body,hash:digest})+'\n';
+    try{if(this.file){const st=fs.lstatSync(this.file);if(!st.isFile()||st.isSymbolicLink()||st.nlink!==1)throw new Error('audit identity changed');if(st.size+Buffer.byteLength(row)>this.maxBytes)throw new Error('audit maxBytes reached');const fd=fs.openSync(this.file,fs.constants.O_WRONLY|fs.constants.O_APPEND|(fs.constants.O_NOFOLLOW??0));try{fs.writeSync(fd,row);fs.fsyncSync(fd);}finally{fs.closeSync(fd);}}this.prev=digest;this.seq++;return digest;}
+    catch(e){if(this.failClosed)throw new Error(`audit_write_failed: ${e.message}`);return null;}
+  }
+  export(){return this.file?fs.readFileSync(this.file,'utf8'):'';}
+  checkpoint(){return{entries:this.seq,head:this.prev};}
+}

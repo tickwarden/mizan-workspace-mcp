@@ -1,0 +1,2 @@
+import {parentPort,workerData} from 'node:worker_threads';
+try{const rx=new RegExp(workerData.pattern,workerData.flags);const rows=[];const lines=workerData.text.split(/\r?\n/);for(let i=0;i<lines.length&&rows.length<workerData.limit;i++){rx.lastIndex=0;if(rx.test(lines[i]))rows.push({line:i+1,text:lines[i].slice(0,500)});}parentPort.postMessage({rows});}catch(e){parentPort.postMessage({error:e.message});}

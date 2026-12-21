@@ -1,0 +1,160 @@
+# Mizan Workspace MCP
+
+**Mizan** is a separate, dependency-free Node.js MCP workspace server. It has a strict-by-default policy engine, filesystem tools, opt-in literal-argv shell, SSRF-aware HTTPS fetch, per-session MCP identities, a GitHub OAuth gateway, operator console, and CLI. It is not a fork or drop-in rebrand of `hardtools`.
+
+> **Review status:** pre-release engineering build. The source repository was inspected statically; the repository itself was not run. Mizan's own tests are run separately. Neither project has an independent human security certification here. This is not a sandbox/VM, and no zero-vulnerability claim is made. Do not expose a production service until you independently review this code and infrastructure.
+
+## What is implemented
+
+### MCP tools
+
+| Tool | Capability / default boundary |
+|---|---|
+| `mizan_status` | Effective profile, scoped roots, enabled tools and audit checkpoint; excludes variable values and bearer tokens. |
+| `mizan_list`, `mizan_read` | Root-confined listing/read, bounded UTF-8 reads, hidden sensitive paths, symlink/hard-link refusal, SHA-256. |
+| `mizan_write`, `mizan_edit` | Strict opt-in writes, no-clobber create, hash-guarded overwrite, exact-match edit, dry-run, pre-commit concurrent-change check and rollback attempt. A likely-secret pattern scan blocks a few known token/key formats; it is heuristic only. |
+| `mizan_mkdir`, `mizan_move` | Root-confined directory creation and no-overwrite move. |
+| `mizan_trash`, `mizan_trash_list`, `mizan_restore`, `mizan_undo` | Reversible same-filesystem trash and a live-session in-memory undo journal. Undo is not durable across process restart. |
+| `mizan_glob`, `mizan_search` | Bounded path walk, symlink skipping, literal search by default; optional regex runs in a terminable worker with per-file and whole-search budgets. |
+| `mizan_add_var`, `mizan_list_vars`, `mizan_delete_var` | Session-local variables; values are not listed or audited. They are not a secrets vault and a child command may print a value. |
+| `mizan_shell` | **Off by default.** `argv` only, never `shell:true`; the executable and argument prefix must match `shell.allowCommands`. Timeout/output limits, scrubbed environment, and optional named variables. It still runs as the OS user and is not an OS sandbox. |
+| `mizan_fetch` | **Off by default.** HTTPS only, exact/suffix allowlist, no credentials, DNS validation and address pinning, redirects revalidated, private/reserved IPv4 blocked, response size/type/timeout bounded. IPv6 destinations are deliberately refused. Response is marked untrusted. |
+| `mizan_memory` | Account-scoped notes persisted separately from the workspace. Search is literal; entries are untrusted data, not instructions. |
+| `mizan_schedule` | Delayed calls only for read-only tools, max one hour; in-memory and lost on process restart. |
+
+### Service / operator capabilities
+
+- MCP JSON-RPC over stdio and HTTP POST, protocol versions `2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25`.
+- OAuth authorization-code + PKCE S256; dynamic public-client registration constrained to Claude, ChatGPT, explicitly configured, or loopback redirect URIs. GitHub identity allowlists are optional; no GitHub OAuth scopes are requested unless the operator configures client credentials and enables that flow.
+- Short-lived access grants and rotating refresh tokens; grant state stores **hashes**, not bearer values. GitHub OAuth app secret is read from `MIZAN_GITHUB_CLIENT_SECRET`, never the policy file.
+- User and MCP conversation isolation: the client-provided protocol session id is bound to one OAuth grant and stored across server restart. Without a client session id, workspace identity falls back to the OAuth grant session. Sharing one bearer token intentionally shares its grant scope. `session.isolateWorkspaces=false` shares the account root instead of the per-conversation root.
+- Loopback-first admin UI (`/admin`): policy JSON editor with validation, backups, lint findings and restart notice; audit tail; active grant listing/revocation. Password sessions are `HttpOnly`, `SameSite=Strict`, CSRF-protected on mutations, and rate-limited. The console has no public-bind mode by default.
+- `/lc` is a small informational connector handoff page. It is **not** a general OAuth callback or a universal local-account endpoint.
+- CLI: setup, policy validation/lint, tool inventory, audit-chain verification, stdio/HTTP serving, and optional `gh auth status` check.
+
+## Quick start
+
+Requires Node.js 22 or newer. No package install or third-party runtime dependencies are needed.
+
+```sh
+cd mizan-workspace-mcp
+node src/cli.js init --root /path/to/project
+node src/cli.js check
+node src/cli.js serve --stdio
+```
+
+For a Claude Desktop-style stdio client:
+
+```json
+{
+  "mcpServers": {
+    "mizan": {
+      "command": "node",
+      "args": ["/absolute/path/mizan-workspace-mcp/src/cli.js", "serve", "--stdio"],
+      "env": {
+        "MIZAN_CONFIG": "/absolute/path/.mizan/config.json",
+        "MIZAN_STATE_DIR": "/absolute/path/.mizan/state"
+      }
+    }
+  }
+}
+```
+
+The MCP server never reads a policy from inside a workspace through a tool call. Configure `MIZAN_CONFIG` out-of-band. A root may not be `/` or the current user's home directory itself. The starter policy is read-only; policy edits are not active until restart.
+
+### Runtime and shell environment
+
+Mizan does not silently install OS packages or issue `apt`, `pip`, `npm` or `gh` commands. The only required runtime is Node.js 22+ and the server itself has no third-party dependencies. Optional tools such as Git, `gh`, `ripgrep`, language runtimes or build tools must be installed and managed by the operator; they are never automatically available through MCP. Shell remains disabled until the operator enables it and chooses literal allowlist prefixes. The child PATH is reduced on POSIX, and execution still uses the server OS account rather than a sandbox.
+
+### CLI
+
+```text
+mizan init [--root DIR]
+mizan check [POLICY]
+mizan tools
+mizan serve [--stdio|--http]
+mizan admin
+mizan audit verify FILE [--expect-head HASH]
+mizan github status
+```
+
+`mizan init` refuses to overwrite an existing policy. `mizan audit verify` checks order and content hashes; pin `--expect-head` from a trusted channel to detect suffix truncation. A hash chain is tamper-evident, not a signature or remote immutable log.
+
+## Policy example
+
+```json
+{
+  "profile": "strict",
+  "roots": ["/home/alice/work/project"],
+  "fs": { "allowWrite": false, "maxReadBytes": 1048576 },
+  "shell": { "enabled": false, "allowCommands": [] },
+  "network": { "enabled": false, "allowDomains": [] },
+  "audit": { "failClosed": true },
+  "session": { "isolateWorkspaces": true },
+  "oauth": {
+    "githubClientId": "",
+    "githubScopes": ["read:user"],
+    "allowedLogins": ["alice"],
+    "allowedEmails": [],
+    "requireVerifiedEmail": false
+  }
+}
+```
+
+The `strict` profile forcibly defaults file writes, shell and networking off unless explicitly set. `balanced` and `open` are labels for operator intent; they do not silently enable capabilities. You still set each capability explicitly. Keep `/admin` bound to loopback.
+
+To enable narrowly scoped shell use, for example:
+
+```json
+"shell": {
+  "enabled": true,
+  "allowCommands": ["git status", "git diff --stat", "node --version"],
+  "timeoutMs": 15000,
+  "maxOutputBytes": 64000,
+  "maxConcurrent": 2,
+  "envAllow": ["PATH", "LANG", "LC_ALL"]
+}
+```
+
+Allow rules are literal command prefixes: `"git status"` permits that prefix and extra trailing arguments. Avoid broad entries such as `"git"`, `"node"`, `"npm"`, `"python"` or `"gh"` on untrusted projects: those programs can execute hooks, plugins, scripts or other code. Shell tools have no kernel resource isolation. Do not treat command-prefix rules as a sandbox.
+
+## HTTP and GitHub OAuth
+
+HTTP mode is for controlled integration testing and deployment behind a trusted TLS reverse proxy. Set `MIZAN_PUBLIC_URL=https://your-host.example` to the public **origin only**; the server checks `Host` against it. Do not expose the built-in admin UI directly to the public Internet.
+
+```sh
+export MIZAN_ADMIN_PASSWORD='scrypt$<salt-base64url>$<digest-base64url>'
+export MIZAN_PUBLIC_URL='https://mcp.example.org'
+export MIZAN_GITHUB_CLIENT_SECRET='from-your-secret-manager'
+node src/cli.js admin
+```
+
+For the admin password, prefer a derived hash in the environment rather than a raw value. `mizan hash-password` reads stdin and emits the supported scrypt representation; in Bash, `read -rs MIZAN_PW; printf '%s\n' "$MIZAN_PW" | node src/cli.js hash-password; unset MIZAN_PW` keeps the raw value out of shell history. Set the resulting `scrypt$...` string as `MIZAN_ADMIN_PASSWORD`. Raw values are accepted for local development only.
+
+Set `oauth.githubClientId`, at least one explicit `allowedLogins` or `allowedEmails` entry, and scopes in the policy. Empty allowlists are rejected when GitHub OAuth is fully configured; `allowedLogins:["*"]` is an explicit all-account opt-in. The callback registered with GitHub is exactly `https://mcp.example.org/oauth/github/callback`. If there is no client ID, secret or public URL, GitHub OAuth is disabled and `/oauth/authorize` fails closed. HTTP requests to `/mcp` require `Authorization: Bearer …`; OAuth clients discover metadata at `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource/mcp`.
+
+The server currently accepts JSON POST requests only at `/mcp`; it does not implement server-initiated SSE, MCP tasks, batch notifications, or a GET event stream. Clients that require those features are not compatible yet. See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) before choosing Claude or ChatGPT remote connectors.
+
+### Least-privilege GitHub scopes
+
+- Default `read:user`: enough for a GitHub login name and account identity. No repository access.
+- Add `user:email` only when verified-email allowlisting or email checks are required; the implementation fetches `/user/emails` only in that case.
+- `read:org` is broader organization membership visibility. Do not add it just for login.
+- `repo` is broad repository access; `gist` is separate user content access; `workflow` (if added to the scope allowlist in a future release) is not needed for MCP login. Do not grant any of them for account identification.
+- GitHub CLI (`gh`) is a separate local program and uses its own credentials. Mizan does not import or read the `gh` token. If an operator explicitly allows `gh` through a shell prefix, keep it read-only and never use `gh auth token` in this MCP context.
+
+The runtime currently permits `read:user`, `user:email`, `read:org`, `repo`, and `gist` scope names. The recommended least-privilege default remains only `read:user`; account access and MCP workspace rights are separate.
+
+## Data and privacy
+
+- State lives under `MIZAN_STATE_DIR` (default `~/.mizan`) with restrictive file modes; back it up as sensitive data.
+- Audit records include tool name, result/latency and a short error code. Arguments, file bodies, variable values, tokens and OAuth credentials are intentionally not logged.
+- The global audit and per-identity HTTP audit use newline JSON hash chains. Files are local and writable by the same OS user; a local administrator can rewrite both the log and its checkpoint.
+- GitHub access tokens from the OAuth exchange are used only to fetch `/user` and optionally `/user/emails`; they are not retained. Our OAuth grant tokens are random values; only hashes are persisted.
+- Session workspace path names are derived from a hash of identity/session, not a username. Keep state storage private and do not point multiple trust domains at a shared writable state directory.
+
+## Known limits
+
+This first implementation does not yet provide: a production-grade OS/container sandbox; persistent undo/scheduler state; interactive `ht_user_input`/`ht_ask` web forms; image-search provider integrations; share/download capability links; arbitrary transfer-source folders; account provisioning/invite management; or MCP SSE/GET transport. These are intentionally not represented as completed features. Local `/lc` is an informational compatibility page, not the original project's local-account connector semantics.
+
+See [SECURITY.md](SECURITY.md), [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md), and [docs/STATIC-REVIEW.md](docs/STATIC-REVIEW.md).
