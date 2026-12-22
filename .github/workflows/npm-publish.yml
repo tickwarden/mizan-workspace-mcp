@@ -1,56 +1,130 @@
-name: Manual npm release
+name: Verified npm release
 
 on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Publish this package to npm after verification"
+        description: Publish the verified package from main (otherwise verification only)
         required: true
         type: boolean
         default: false
 
 permissions:
   contents: read
-  id-token: write
 
 concurrency:
-  group: npm-release-${{ github.ref }}
+  group: npm-publish
   cancel-in-progress: false
 
 jobs:
-  verify-and-release:
-    runs-on: ubuntu-latest
+  verify:
+    name: Verify (Node ${{ matrix.node }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24, 26]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 22
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Validate source, tools, all tests, and npm tarball
+        run: npm run verify
+
+  publish:
+    name: Publish and verify registry artifact
+    if: ${{ inputs.publish }}
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22'
           registry-url: https://registry.npmjs.org
-      - name: Verify source and tests
+
+      - name: Use pinned npm CLI with provenance verification support
+        run: npm install --global npm@11.5.1
+
+      - name: Require main and verify package identity/version availability
+        id: release
+        shell: bash
         run: |
-          npm run check
-          npm test
-          npm pack --dry-run
-      - name: Allow package publication in this runner only
-        run: npm pkg delete private
-      - name: Verify release branch and publish credentials
-        if: ${{ inputs.publish }}
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
-            echo "Publishing is allowed only from main; no package was published." >&2
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo '::error::Publication is allowed only from main.'
             exit 1
           fi
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "NPM_TOKEN repository secret is missing; no package was published." >&2
-            exit 1
-          fi
-      - name: Publish with provenance
-        if: ${{ inputs.publish }}
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import {spawnSync} from 'node:child_process';
+          const p = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          if (p.private !== true) throw new Error('Expected private:true in source; only the runner may enable publication.');
+          if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(p.version)) throw new Error('package.json version is not valid SemVer.');
+          if (!p.name || !p.repository?.url || p.engines?.node !== '>=22') throw new Error('Missing package name, repository URL, or Node >=22 engine declaration.');
+          const check = spawnSync('npm', ['view', `${p.name}@${p.version}`, 'version', '--registry=https://registry.npmjs.org'], {encoding:'utf8'});
+          if (check.status === 0) throw new Error(`npm already has ${p.name}@${p.version}; refusing to republish or invent a replacement version.`);
+          if (!`${check.stdout}\n${check.stderr}`.includes('E404')) throw new Error(`Could not verify npm version availability; refusing to publish. ${check.stderr || check.stdout}`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `name=${p.name}\nversion=${p.version}\n`);
+          console.log(`Release candidate: ${p.name}@${p.version}`);
+          NODE
+
+      - name: Publish with npm provenance
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --provenance --access public
-      - name: Report verification-only run
-        if: ${{ !inputs.publish }}
-        run: echo "Verification completed. No npm publication was requested."
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${NODE_AUTH_TOKEN:-}" ]]; then
+            echo '::error::NPM_TOKEN repository secret is missing.'
+            exit 1
+          fi
+          npm pkg delete private
+          npm publish --access public --provenance --registry=https://registry.npmjs.org
+
+      - name: Verify published version, latest tag, clean install, CLI, and signatures
+        env:
+          PACKAGE_NAME: ${{ steps.release.outputs.name }}
+          PACKAGE_VERSION: ${{ steps.release.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          published="$(npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version --registry=https://registry.npmjs.org)"
+          latest="$(npm view "$PACKAGE_NAME" dist-tags.latest --registry=https://registry.npmjs.org)"
+          [[ "$published" == "$PACKAGE_VERSION" ]]
+          [[ "$latest" == "$PACKAGE_VERSION" ]]
+
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          printf 'registry=https://registry.npmjs.org/\n' > "$tmp/npmrc"
+          npm install --prefix "$tmp" --userconfig "$tmp/npmrc" --ignore-scripts --engine-strict "$PACKAGE_NAME@$PACKAGE_VERSION"
+          "$tmp/node_modules/.bin/mizan" help
+          cd "$tmp"
+          npm --userconfig "$tmp/npmrc" audit signatures
+
+      - name: Confirm release result
+        env:
+          PACKAGE_NAME: ${{ steps.release.outputs.name }}
+          PACKAGE_VERSION: ${{ steps.release.outputs.version }}
+        run: echo "Verified ${PACKAGE_NAME}@${PACKAGE_VERSION} on npm (including clean install and registry signatures)."
+
+  verification-only:
+    name: Verification only — no npm publish
+    if: ${{ !inputs.publish }}
+    needs: verify
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo 'All Node.js matrix checks passed. No npm publication was requested.'
