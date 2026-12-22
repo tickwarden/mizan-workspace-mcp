@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add local accounts with one-time invites (`oauth.localAccounts`, `mizan account`).
+- Persist the undo journal across restarts (`fs.persistUndo`) and re-check policy before undoing.
+- Add `shell.denyCommands`, `shell.denyArgs` and `*`/`?` wildcards in shell rules.
+- Add a Dockerfile.
 - Add background shell jobs (`mizan_shell` `background:true`, `mizan_jobs`), `tools.perMinute`, `admin.lockPolicy` and `mizan policy set`.
 - Rotate full audit logs (`audit.rotate`, default on) instead of refusing every tool call.
 - Bound the undo journal (50 entries, 8 MiB).

@@ -5,11 +5,11 @@ import {toolDefinitions} from './tools.js';
 
 const ROOT_KEYS = new Set(['profile','roots','fs','shell','network','audit','oauth','admin','session','tools','transfer']);
 const ALLOWED = {
-  fs: new Set(['maxReadBytes','maxWriteBytes','maxEntries','allowWrite','denyRead','denyWrite','sensitiveGlobs']),
-  shell: new Set(['enabled','allowCommands','timeoutMs','maxOutputBytes','maxConcurrent','envAllow','backgroundTimeoutMs']),
+  fs: new Set(['maxReadBytes','maxWriteBytes','maxEntries','allowWrite','denyRead','denyWrite','sensitiveGlobs','persistUndo']),
+  shell: new Set(['enabled','allowCommands','timeoutMs','maxOutputBytes','maxConcurrent','envAllow','backgroundTimeoutMs','denyCommands','denyArgs']),
   network: new Set(['enabled','allowDomains','denyDomains','schemes','ports','maxBytes','timeoutMs']),
   audit: new Set(['file','failClosed','maxBytes','rotate']),
-  oauth: new Set(['githubClientId','githubScopes','allowedLogins','allowedEmails','requireVerifiedEmail','redirectUris']),
+  oauth: new Set(['githubClientId','githubScopes','allowedLogins','allowedEmails','requireVerifiedEmail','redirectUris','localAccounts']),
   admin: new Set(['host','port','lockPolicy']),
   session: new Set(['isolateWorkspaces','ttlSeconds']),
   tools: new Set(['disabled','limits','perMinute']),
@@ -40,11 +40,11 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
   }
   const p={
     profile:raw.profile ?? DEFAULTS.profile, roots:canonical,
-    fs:{maxReadBytes:DEFAULTS.maxReadBytes,maxWriteBytes:DEFAULTS.maxWriteBytes,maxEntries:DEFAULTS.maxEntries,allowWrite:DEFAULTS.allowWrite,denyRead:[],denyWrite:[],sensitiveGlobs:[],...(raw.fs??{})},
-    shell:{enabled:DEFAULTS.shellEnabled,allowCommands:[],timeoutMs:DEFAULTS.shellTimeoutMs,maxOutputBytes:DEFAULTS.shellOutputBytes,maxConcurrent:2,backgroundTimeoutMs:600_000,envAllow:['PATH','HOME','LANG','LC_ALL','TERM'],...(raw.shell??{})},
+    fs:{maxReadBytes:DEFAULTS.maxReadBytes,maxWriteBytes:DEFAULTS.maxWriteBytes,maxEntries:DEFAULTS.maxEntries,allowWrite:DEFAULTS.allowWrite,denyRead:[],denyWrite:[],sensitiveGlobs:[],persistUndo:true,...(raw.fs??{})},
+    shell:{enabled:DEFAULTS.shellEnabled,allowCommands:[],denyCommands:[],denyArgs:[],timeoutMs:DEFAULTS.shellTimeoutMs,maxOutputBytes:DEFAULTS.shellOutputBytes,maxConcurrent:2,backgroundTimeoutMs:600_000,envAllow:['PATH','HOME','LANG','LC_ALL','TERM'],...(raw.shell??{})},
     network:{enabled:false,allowDomains:[],denyDomains:['localhost','*.localhost','*.local','*.internal'],schemes:['https'],ports:[443],maxBytes:1_048_576,timeoutMs:10_000,...(raw.network??{})},
     audit:{file:null,failClosed:DEFAULTS.auditFailClosed,maxBytes:64*1024*1024,rotate:true,...(raw.audit??{})},
-    oauth:{githubScopes:[...DEFAULTS.githubScopes],allowedLogins:[],allowedEmails:[],requireVerifiedEmail:false,redirectUris:[],...(raw.oauth??{})},
+    oauth:{githubScopes:[...DEFAULTS.githubScopes],allowedLogins:[],allowedEmails:[],requireVerifiedEmail:false,redirectUris:[],localAccounts:false,...(raw.oauth??{})},
     admin:{host:'127.0.0.1',port:8787,lockPolicy:false,...(raw.admin??{})},
     session:{isolateWorkspaces:DEFAULTS.sessionIsolation,ttlSeconds:43200,...(raw.session??{})},
     tools:{disabled:[],limits:{},perMinute:{},...(raw.tools??{})},
@@ -62,6 +62,8 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
   object(p.tools.limits,'tools.limits');for(const [name,limit] of Object.entries(p.tools.limits)){if(!knownTools.has(name)||['mizan_status','mizan_list_all_tools','mizan_manage_tool'].includes(name))throw new Error(`tool cannot be limited: ${name}`);int(limit,`tools.limits.${name}`);}
   object(p.tools.perMinute,'tools.perMinute');for(const [name,limit] of Object.entries(p.tools.perMinute)){if(!knownTools.has(name)||['mizan_status','mizan_list_all_tools','mizan_manage_tool'].includes(name))throw new Error(`tool cannot be limited: ${name}`);int(limit,`tools.perMinute.${name}`);if(limit>10_000)throw new Error('tools.perMinute exceeds hard ceiling');}
   int(p.shell.backgroundTimeoutMs,'shell.backgroundTimeoutMs');if(p.shell.backgroundTimeoutMs>3_600_000)throw new Error('shell.backgroundTimeoutMs exceeds one hour');
+  if(typeof p.oauth.localAccounts!=='boolean'||typeof p.fs.persistUndo!=='boolean')throw new Error('oauth.localAccounts and fs.persistUndo must be booleans');
+  for(const k of ['denyCommands','denyArgs'])stringArray(p.shell[k],`shell.${k}`);
   if(typeof p.audit.rotate!=='boolean'||typeof p.admin.lockPolicy!=='boolean')throw new Error('audit.rotate and admin.lockPolicy must be booleans');
   if(typeof p.audit.failClosed!=='boolean'||typeof p.oauth.requireVerifiedEmail!=='boolean'||typeof p.session.isolateWorkspaces!=='boolean')throw new Error('audit.failClosed, oauth.requireVerifiedEmail and session.isolateWorkspaces must be booleans');
   if(typeof p.admin.host!=='string'||!p.admin.host.trim()||p.admin.port>65535)throw new Error('admin host/port invalid');
