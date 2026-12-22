@@ -158,6 +158,24 @@ To enable narrowly scoped shell use, for example:
 
 Allow rules are literal command prefixes: `"git status"` permits that prefix and extra trailing arguments. Avoid broad entries such as `"git"`, `"node"`, `"npm"`, `"python"` or `"gh"` on untrusted projects: those programs can execute hooks, plugins, scripts or other code. Shell tools have no kernel resource isolation. Do not treat command-prefix rules as a sandbox.
 
+### Deny rules, call budgets and explain
+
+Deny rules apply to the matched path and everything under it. `tools.limits` (for example `{"mizan_shell": 20}`) caps calls per engine session; a new session or a restart resets the count, so it is a runaway guard, not a quota. `mizan policy explain PATH [POLICY]` shows whether a path is readable and writable, and the reason if not.
+
+### Background jobs, rate limits and policy edits
+
+`mizan_shell` with `background:true` returns a job id for `mizan_jobs` (limit `shell.backgroundTimeoutMs`, default 10 minutes, maximum 1 hour). Jobs share `shell.maxConcurrent`. `tools.perMinute` is a process-wide sliding window. `admin.lockPolicy` blocks policy saves from the web console; use `mizan policy set`. Sealed audit logs are kept next to the active file and are never deleted, so watch disk use.
+
+### Local accounts
+
+Set `oauth.localAccounts: true`, then `mizan account invite` (the user registers on the sign-in page) or `printf '%s' "$PW" | mizan account add NAME`. Removing an account or changing its password ends its sessions.
+
+### Shell rules and undo
+
+Shell rules match argument by argument, `*` and `?` work inside one argument, and deny wins over allow. The undo journal holds earlier file contents unencrypted under the state directory; set `fs.persistUndo: false` to keep it in memory.
+
+To deploy with Docker set `admin.host` to `0.0.0.0` in the mounted `/config/config.json`. `/admin` is then reachable through your proxy, so restrict it there.
+
 ## HTTP and GitHub OAuth
 
 HTTP mode is for controlled integration testing and deployment behind a trusted TLS reverse proxy. Set `MIZAN_PUBLIC_URL=https://your-host.example` to the public **origin only**; the server checks `Host` against it. Do not expose the built-in admin UI directly to the public Internet.

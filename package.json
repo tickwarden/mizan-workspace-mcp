@@ -9,7 +9,7 @@
   "type": "module",
   "engines": { "node": ">=22" },
   "publishConfig": { "access": "public" },
-  "files": ["src/", "tests/", "scripts/", "README.md", "CHANGELOG.md", "SECURITY.md", "docs/CLAUDE-OAUTH-SETUP.md", "docs/COMPATIBILITY.md", "docs/FEATURE-PARITY.md", "mizan.config.example.json"],
+  "files": ["src/", "tests/", "scripts/", "README.md", "CHANGELOG.md", "SECURITY.md", "CREDITS.md", "docs/CLAUDE-OAUTH-SETUP.md", "docs/COMPATIBILITY.md", "docs/FEATURE-PARITY.md", "mizan.config.example.json"],
   "bin": { "mizan": "src/cli.js" },
   "scripts": {
     "test": "node --test",

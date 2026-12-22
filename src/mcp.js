@@ -1,8 +1,10 @@
+import fs from 'node:fs';
 import {toolDefinitions} from './tools.js';
+const VERSION=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 export const PROTOCOL='2025-11-25';
 export const SUPPORTED_PROTOCOLS=new Set(['2024-11-05','2025-03-26','2025-06-18','2025-11-25']);
 const jsonrpcError=(id,code,message)=>({jsonrpc:'2.0',id,error:{code,message}});
-export function createMcpHandler(engine,{serverName='mizan-workspace-mcp',version='0.1.0'}={}){
+export function createMcpHandler(engine,{serverName='mizan-workspace-mcp',version=VERSION}={}){
  return async message=>{
   if(!message||message.jsonrpc!=='2.0'||typeof message.method!=='string')return jsonrpcError(message?.id??null,-32600,'Invalid Request');
   const id=message.id, params=message.params??{};

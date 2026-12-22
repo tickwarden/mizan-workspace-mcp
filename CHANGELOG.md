@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Add local accounts with one-time invites (`oauth.localAccounts`, `mizan account`).
+- Persist the undo journal across restarts (`fs.persistUndo`) and re-check policy before undoing.
+- Add `shell.denyCommands`, `shell.denyArgs` and `*`/`?` wildcards in shell rules.
+- Add a Dockerfile.
+- Add background shell jobs (`mizan_shell` `background:true`, `mizan_jobs`), `tools.perMinute`, `admin.lockPolicy` and `mizan policy set`.
+- Rotate full audit logs (`audit.rotate`, default on) instead of refusing every tool call.
+- Bound the undo journal (50 entries, 8 MiB).
+- Cancel scheduled calls and background jobs when a session is revoked, expired, rotated or stopped.
+- Drop stored OAuth grants at startup for logins no longer in `allowedLogins`.
+- Security: `denyRead`, `denyWrite` and `sensitiveGlobs` now cover whole subtrees (previously search, glob, write, edit and share ignored directory rules), and `**/` also matches at the root.
+- Security: moving or trashing a directory is refused when it contains denied paths.
+- Security: tools can no longer address `.mizan-trash` directly, which allowed the trash index to be corrupted.
+- Add `tools.limits` per-session call budgets, MCP tool annotations and `mizan policy explain`.
+- Report the package version in MCP `serverInfo` (was hard-coded to 0.1.0).
 - Harden the manual npm release workflow with pinned Actions, Node 22/24/26 verification, release-version guards, npm provenance, clean-install smoke checks and registry signature verification.
 - Make `mizan_glob` respect nested `.gitignore` rules by default, with an explicit opt-out.
 - Persist bounded HTTP share snapshots across server restarts in the private state directory; retain volatile stdio shares and disclose that HTTP snapshots are unencrypted at rest.
