@@ -102,15 +102,30 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          published="$(npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version --registry=https://registry.npmjs.org)"
-          latest="$(npm view "$PACKAGE_NAME" dist-tags.latest --registry=https://registry.npmjs.org)"
-          [[ "$published" == "$PACKAGE_VERSION" ]]
-          [[ "$latest" == "$PACKAGE_VERSION" ]]
+          # A new version can take minutes to become readable after `npm publish` succeeds.
+          attempts=40
+          for ((i = 1; i <= attempts; i++)); do
+            # A new version can take a while to appear on the registry after publish.
+          published=""
+          latest=""
+          for attempt in $(seq 1 30); do
+            published="$(npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version --prefer-online --registry=https://registry.npmjs.org 2>/dev/null || true)"
+            latest="$(npm view "$PACKAGE_NAME" dist-tags.latest --prefer-online --registry=https://registry.npmjs.org 2>/dev/null || true)"
+            if [[ "$published" == "$PACKAGE_VERSION" && "$latest" == "$PACKAGE_VERSION" ]]; then
+              break
+            fi
+            echo "Registry not updated yet (attempt $attempt/30); retrying in 20s."
+            sleep 20
+          done
+          if [[ "$published" != "$PACKAGE_VERSION" || "$latest" != "$PACKAGE_VERSION" ]]; then
+            echo "::error::Timed out waiting for $PACKAGE_NAME@$PACKAGE_VERSION (published='$published', latest='$latest')."
+            exit 1
+          fi
 
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
           printf 'registry=https://registry.npmjs.org/\n' > "$tmp/npmrc"
-          npm install --prefix "$tmp" --userconfig "$tmp/npmrc" --ignore-scripts --engine-strict "$PACKAGE_NAME@$PACKAGE_VERSION"
+          npm install --prefix "$tmp" --prefer-online --userconfig "$tmp/npmrc" --prefer-online --ignore-scripts --engine-strict "$PACKAGE_NAME@$PACKAGE_VERSION"
           "$tmp/node_modules/.bin/mizan" help
           cd "$tmp"
           npm --userconfig "$tmp/npmrc" audit signatures
