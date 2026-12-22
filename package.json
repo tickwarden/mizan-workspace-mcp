@@ -22,6 +22,7 @@
     "src/",
     "tests/",
     "scripts/",
+    ".claude-plugin/",
     "README.md",
     "CHANGELOG.md",
     "SECURITY.md",

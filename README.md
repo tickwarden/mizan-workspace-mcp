@@ -166,6 +166,10 @@ Deny rules apply to the matched path and everything under it. `tools.limits` (fo
 
 `mizan_shell` with `background:true` returns a job id for `mizan_jobs` (limit `shell.backgroundTimeoutMs`, default 10 minutes, maximum 1 hour). Jobs share `shell.maxConcurrent`. `tools.perMinute` is a process-wide sliding window. `admin.lockPolicy` blocks policy saves from the web console; use `mizan policy set`. Sealed audit logs are kept next to the active file and are never deleted, so watch disk use.
 
+### Account portal and operators
+
+With `oauth.localAccounts: true`, `/account` lets a user see the personal URL, toggle tools, change the password, sign out everywhere or delete the account. `oauth.signup` is `invite` (default), `first`, `open` or `off`. Accounts listed in `oauth.operators` also get `mizan_operator`. Create an operator account with the CLI before listing its name, so nobody else can register it.
+
 ### Local accounts
 
 Set `oauth.localAccounts: true`, then `mizan account invite` (the user registers on the sign-in page) or `printf '%s' "$PW" | mizan account add NAME`. Removing an account or changing its password ends its sessions.

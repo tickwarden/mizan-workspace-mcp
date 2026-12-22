@@ -9,7 +9,7 @@ const ALLOWED = {
   shell: new Set(['enabled','allowCommands','timeoutMs','maxOutputBytes','maxConcurrent','envAllow','backgroundTimeoutMs','denyCommands','denyArgs']),
   network: new Set(['enabled','allowDomains','denyDomains','schemes','ports','maxBytes','timeoutMs']),
   audit: new Set(['file','failClosed','maxBytes','rotate']),
-  oauth: new Set(['githubClientId','githubScopes','allowedLogins','allowedEmails','requireVerifiedEmail','redirectUris','localAccounts']),
+  oauth: new Set(['githubClientId','githubScopes','allowedLogins','allowedEmails','requireVerifiedEmail','redirectUris','localAccounts','signup','operators']),
   admin: new Set(['host','port','lockPolicy']),
   session: new Set(['isolateWorkspaces','ttlSeconds']),
   tools: new Set(['disabled','limits','perMinute']),
@@ -44,7 +44,7 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
     shell:{enabled:DEFAULTS.shellEnabled,allowCommands:[],denyCommands:[],denyArgs:[],timeoutMs:DEFAULTS.shellTimeoutMs,maxOutputBytes:DEFAULTS.shellOutputBytes,maxConcurrent:2,backgroundTimeoutMs:600_000,envAllow:['PATH','HOME','LANG','LC_ALL','TERM'],...(raw.shell??{})},
     network:{enabled:false,allowDomains:[],denyDomains:['localhost','*.localhost','*.local','*.internal'],schemes:['https'],ports:[443],maxBytes:1_048_576,timeoutMs:10_000,...(raw.network??{})},
     audit:{file:null,failClosed:DEFAULTS.auditFailClosed,maxBytes:64*1024*1024,rotate:true,...(raw.audit??{})},
-    oauth:{githubScopes:[...DEFAULTS.githubScopes],allowedLogins:[],allowedEmails:[],requireVerifiedEmail:false,redirectUris:[],localAccounts:false,...(raw.oauth??{})},
+    oauth:{githubScopes:[...DEFAULTS.githubScopes],allowedLogins:[],allowedEmails:[],requireVerifiedEmail:false,redirectUris:[],localAccounts:false,signup:'invite',operators:[],...(raw.oauth??{})},
     admin:{host:'127.0.0.1',port:8787,lockPolicy:false,...(raw.admin??{})},
     session:{isolateWorkspaces:DEFAULTS.sessionIsolation,ttlSeconds:43200,...(raw.session??{})},
     tools:{disabled:[],limits:{},perMinute:{},...(raw.tools??{})},
@@ -63,6 +63,8 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
   object(p.tools.perMinute,'tools.perMinute');for(const [name,limit] of Object.entries(p.tools.perMinute)){if(!knownTools.has(name)||['mizan_status','mizan_list_all_tools','mizan_manage_tool'].includes(name))throw new Error(`tool cannot be limited: ${name}`);int(limit,`tools.perMinute.${name}`);if(limit>10_000)throw new Error('tools.perMinute exceeds hard ceiling');}
   int(p.shell.backgroundTimeoutMs,'shell.backgroundTimeoutMs');if(p.shell.backgroundTimeoutMs>3_600_000)throw new Error('shell.backgroundTimeoutMs exceeds one hour');
   if(typeof p.oauth.localAccounts!=='boolean'||typeof p.fs.persistUndo!=='boolean')throw new Error('oauth.localAccounts and fs.persistUndo must be booleans');
+  if(!['invite','first','open','off'].includes(p.oauth.signup))throw new Error('oauth.signup must be invite, first, open, or off');
+  stringArray(p.oauth.operators,'oauth.operators');
   for(const k of ['denyCommands','denyArgs'])stringArray(p.shell[k],`shell.${k}`);
   if(typeof p.audit.rotate!=='boolean'||typeof p.admin.lockPolicy!=='boolean')throw new Error('audit.rotate and admin.lockPolicy must be booleans');
   if(typeof p.audit.failClosed!=='boolean'||typeof p.oauth.requireVerifiedEmail!=='boolean'||typeof p.session.isolateWorkspaces!=='boolean')throw new Error('audit.failClosed, oauth.requireVerifiedEmail and session.isolateWorkspaces must be booleans');
@@ -73,6 +75,8 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
   for (const key of ['allowWrite']) if (typeof p.fs[key]!=='boolean') throw new Error(`fs.${key} must be boolean`);
   if (typeof p.shell.enabled!=='boolean'||typeof p.network.enabled!=='boolean') throw new Error('shell.enabled and network.enabled must be booleans');
   if(p.audit.file){const auditPath=path.resolve(p.audit.file);if(canonical.some(root=>within(root,auditPath)))throw new Error('audit file must be outside workspace roots');p.audit.file=auditPath;}
+  const shellOn=p.profile==='strict'?raw.shell?.enabled??false:p.shell.enabled;
+  if(p.oauth.signup==='open'&&shellOn)throw new Error('oauth.signup open cannot be combined with shell.enabled: anyone could run commands');
   if (p.profile==='strict') { p.fs.allowWrite=raw.fs?.allowWrite ?? false; p.shell.enabled=raw.shell?.enabled ?? false; p.network.enabled=raw.network?.enabled ?? false; }
   p.roots=canonical;
   return p;
