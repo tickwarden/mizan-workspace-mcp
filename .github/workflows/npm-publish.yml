@@ -102,9 +102,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # A new version can take minutes to become readable after `npm publish` succeeds.
-          attempts=40
-          for ((i = 1; i <= attempts; i++)); do
             # A new version can take a while to appear on the registry after publish.
           published=""
           latest=""
@@ -125,7 +122,7 @@ jobs:
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
           printf 'registry=https://registry.npmjs.org/\n' > "$tmp/npmrc"
-          npm install --prefix "$tmp" --prefer-online --userconfig "$tmp/npmrc" --prefer-online --ignore-scripts --engine-strict "$PACKAGE_NAME@$PACKAGE_VERSION"
+          npm install --prefix "$tmp" --prefer-online --userconfig "$tmp/npmrc" --ignore-scripts --engine-strict "$PACKAGE_NAME@$PACKAGE_VERSION"
           "$tmp/node_modules/.bin/mizan" help
           cd "$tmp"
           npm --userconfig "$tmp/npmrc" audit signatures
