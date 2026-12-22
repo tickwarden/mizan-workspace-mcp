@@ -1,0 +1,5 @@
+{
+  "name": "mizan-marketplace",
+  "owner": { "name": "tickwarden", "url": "https://github.com/tickwarden" },
+  "plugins": [{ "name": "mizan", "source": "./", "description": "Policy-first MCP workspace tools." }]
+}
