@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add `mizan config edit`: opens the policy with `code --wait` (override with `MIZAN_EDITOR`) and saves only if it validates. (AI ile yazıldı)
+
 ## 0.4.0 — 2026-12-22
 
 - Fix connections dropping after about an hour (refresh lifetime was never extended past 120 s).
