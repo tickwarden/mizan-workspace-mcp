@@ -40,7 +40,7 @@ function defaultPolicyPath(p){return p.configFile||envFile();}
 function csrfValid(req,token){return safeEqual(req.headers['x-csrf-token']||'',token);}
 
 export async function startHttpServer(basePolicy,{host=basePolicy.admin.host,port=basePolicy.admin.port,admin=true,oauth=true,cimdResolver=resolveCimdClient}={}){
- const state=new StateStore(), audit=new AuditLog(basePolicy.audit.file||path.join(stateDir(),'audit.jsonl'),basePolicy.audit), shares=new ShareStore(), inputs=new InputStore(), workspaceStore=new WorkspaceStore(stateDir());
+ const state=new StateStore(), audit=new AuditLog(basePolicy.audit.file||path.join(stateDir(),'audit.jsonl'),basePolicy.audit), shares=new ShareStore(Date.now,path.join(stateDir(),'shares')), inputs=new InputStore(), workspaceStore=new WorkspaceStore(stateDir());
  const adminSessions=new Map(), attempts=new Map(), registrations=new Map(), oauthFlows=new Map(), authCodes=new Map(), mcpSessions=new Map(), mcpStreams=new Map(), engines=new Map(), engineGrants=new Map();
  const adminPassword=process.env.MIZAN_ADMIN_PASSWORD;
  if(admin&&!adminPassword)throw new Error('MIZAN_ADMIN_PASSWORD is required to start the admin UI');

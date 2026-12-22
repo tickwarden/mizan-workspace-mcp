@@ -30,4 +30,18 @@ test('HTTP download uses a random capability URL, safe attachment headers, and s
 test('share ids expire and no longer appear in resources',async t=>{
  const{policy}=fixture(t);let now=10_000;const shares=new ShareStore(()=>now),engine=new ToolEngine(policy,null,{shares,shareOwner:'owner'});const created=await engine.call('mizan_share',{path:'report.txt',ttl_minutes:1});assert.equal(engine.shareResources().length,1);now+=60_001;assert.equal(engine.shareResources().length,0);assert.equal(shares.list('owner').length,0);assert.equal(shareIds(created),true);
 });
+
+test('persistent HTTP shares survive store restart, stay owner-scoped, and revoke their disk record',async t=>{
+ const{base,policy}=fixture(t),directory=path.join(base,'private-state','shares');let now=50_000;const first=new ShareStore(()=>now,directory),engine=new ToolEngine(policy,null,{shares:first,shareOwner:'grant:session',shareBaseUrl:'https://mcp.example.test'});
+ const created=await engine.call('mizan_share',{path:'report.txt',ttl_minutes:2}),info=JSON.parse(created.content[0].text);assert.equal(fs.statSync(directory).mode&0o777,0o700);const record=path.join(directory,`${info.id}.json`);assert.equal(fs.statSync(record).mode&0o777,0o600);assert.equal(fs.existsSync(record),true);
+ const afterRestart=new ShareStore(()=>now,directory);assert.equal(afterRestart.list('grant:session').length,1);assert.equal(afterRestart.list('other-session').length,0);assert.equal(Buffer.from(afterRestart.readResource('grant:session',info.uri).blob,'base64').toString(),'snapshot text');assert.throws(()=>afterRestart.readResource('other-session',info.uri),/share_not_found_or_expired/);
+ const server=http.createServer((req,res)=>{if(!afterRestart.download(req,res,req.url)){res.writeHead(404);res.end();}});await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));const response=await fetch(`http://127.0.0.1:${server.address().port}/share/${info.id}`);assert.equal(response.status,200);assert.equal(await response.text(),'snapshot text');
+ afterRestart.revoke('grant:session',info.id);assert.equal(fs.existsSync(record),false);assert.equal(new ShareStore(()=>now,directory).list('grant:session').length,0);
+});
+
+test('persistent share store fails closed on content tampering and prunes expired records from disk',async t=>{
+ const{base,policy}=fixture(t),directory=path.join(base,'state','shares');let now=100_000;const shares=new ShareStore(()=>now,directory),engine=new ToolEngine(policy,null,{shares,shareOwner:'owner'});const created=await engine.call('mizan_share',{path:'report.txt',ttl_minutes:1}),info=JSON.parse(created.content[0].text),record=path.join(directory,`${info.id}.json`);
+ const valid=JSON.parse(fs.readFileSync(record,'utf8')),edited={...valid,bytes:Buffer.from('tampered').toString('base64')};fs.writeFileSync(record,JSON.stringify(edited),{mode:0o600});assert.throws(()=>new ShareStore(()=>now,directory),/share_store_corrupt_or_unsafe/);
+ valid.expires=now-1;fs.writeFileSync(record,JSON.stringify(valid),{mode:0o600});const expired=new ShareStore(()=>now,directory);assert.equal(expired.list('owner').length,0);assert.equal(fs.existsSync(record),false);
+});
 function shareIds(result){return /^[A-Za-z0-9_-]{43}$/.test(JSON.parse(result.content[0].text).id);}

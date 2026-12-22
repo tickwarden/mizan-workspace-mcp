@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Harden the manual npm release workflow with pinned Actions, Node 22/24/26 verification, release-version guards, npm provenance, clean-install smoke checks and registry signature verification.
+- Make `mizan_glob` respect nested `.gitignore` rules by default, with an explicit opt-out.
+- Persist bounded HTTP share snapshots across server restarts in the private state directory; retain volatile stdio shares and disclose that HTTP snapshots are unencrypted at rest.
+
 ## 0.2.0 — 2026-12-21
 
 - Add central MCP tool preflight: closed-schema argument validation, payload limits, policy/tool availability checks, and shell command/cwd/resource validation before spawn.

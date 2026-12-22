@@ -18,7 +18,7 @@
 | GitHub OAuth account allowlists; Claude OAuth client discovery; operator console | Partial | GitHub OAuth, DCR and Claude CIMD discovery/authorization are implemented with PKCE and per-grant/session isolation. Live hosted-client flow remains unverified; not all hardtools operator functions exist. |
 | Custom profile, policy CLI, operator policy approval/lock model | Not yet ported | Mizan uses strict policy validation and a loopback admin policy editor. |
 | Browser `ht_ask` and secret-aware `ht_user_input` forms | Implemented in third feature batch | HTTP-only one-time forms, owner-scoped state, expiry/cancel/wait, secret values hidden from MCP and selectively injected into shell with output masking. Memory-only; no stdio form UI. |
-| Shares, downloadable links, MCP file resources | Implemented in second feature batch | `mizan_share` makes short-lived per-engine snapshots; resource list/read are owner-scoped; HTTP links force attachment and are revocable capabilities. Volatile memory store: restart ends every share. |
+| Shares, downloadable links, MCP file resources | Implemented with limits | `mizan_share` makes short-lived per-engine snapshots; resource list/read are owner-scoped; HTTP links force attachment and are revocable capabilities. HTTP snapshots persist under the private state directory with content-hash verification; bytes are unencrypted at rest. Stdio shares remain volatile. |
 | Workspace inventory/adoption | Implemented for HTTP | `mizan_workspace` lists only the authenticated GitHub owner's sessions and copies an explicitly selected prior workspace without overwriting; symlinks, hardlinks and sensitive metadata are excluded. Stdio does not expose remote workspace registry operations. |
 | External upload transfer | Implemented | `mizan_transfer_file` is hidden unless explicit absolute `transfer.sources` directories are configured; regular files only, symlinks/hardlinks refused, writes stay within the destination root and honor hash/size guards. |
 | New shell environment and stop guidance | Implemented for HTTP | `mizan_new_environment` rotates to a persisted per-session root and preserves the old environment; `mizan_stop` clears session variables/forms and returns a directive without pretending to close the client chat. |
@@ -43,7 +43,7 @@ Port capabilities in small reviewable batches, with Mizan-native APIs and tests 
 
 ### Second feature batch (pushed to `main`)
 
-- `mizan_share`: owner-scoped short-lived snapshot shares, list/revoke, MCP resource list/read, and HTTP attachment downloads via random capability URL. Memory-only store (restart invalidates shares), 2 MiB/file and 16 MiB total. Anyone holding a public share URL can download that one snapshot until expiry/revocation; it does not grant MCP access.
+- `mizan_share`: owner-scoped short-lived snapshot shares, list/revoke, MCP resource list/read, and HTTP attachment downloads via random capability URL. HTTP shares persist in a private, bounded, content-hash-verified state store across restart; stdio remains memory-only. Stored bytes are unencrypted. Anyone holding a public share URL can download that one snapshot until expiry/revocation; it does not grant MCP access.
 
 ### Third feature batch (pushed to `main`)
 
