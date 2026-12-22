@@ -4,6 +4,8 @@ Parts of this repository were written with AI assistance. Earlier work was produ
 
 The branch `fix/deny-bypasses-and-limits` (December 2026) was written by Claude (Anthropic): subtree-aware deny rules, the trash-path guard, `tools.limits`, tool annotations, `mizan policy explain`, the serverInfo version fix and their tests. A second batch adds background jobs, per-minute limits, the policy lock, `policy set`, audit rotation and lifecycle fixes, also written by Claude. A third batch adds local accounts, durable undo, shell deny rules and a Dockerfile.
 
+The pinned DNS lookup fix and its test were also written by Claude.
+
 ## hardtools
 
 `src/accounts.js` and `src/shell-rules.js` are adapted from [hardtools](https://github.com/tickwarden/hardtools):

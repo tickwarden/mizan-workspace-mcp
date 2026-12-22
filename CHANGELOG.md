@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix `mizan_fetch`, `mizan_fetch_html` and `mizan_image_search` failing with `Invalid IP address: undefined` on Node 20+.
 - Add local accounts with one-time invites (`oauth.localAccounts`, `mizan account`).
 - Persist the undo journal across restarts (`fs.persistUndo`) and re-check policy before undoing.
 - Add `shell.denyCommands`, `shell.denyArgs` and `*`/`?` wildcards in shell rules.
