@@ -1,0 +1,55 @@
+diff --git a/.github/workflows/hardtools-deprecate.yml b/.github/workflows/hardtools-deprecate.yml
+index 4651784..876113e 100644
+--- a/.github/workflows/hardtools-deprecate.yml
++++ b/.github/workflows/hardtools-deprecate.yml
+@@ -21,8 +21,8 @@ jobs:
+     if: ${{ inputs.confirm_deprecation }}
+     runs-on: ubuntu-latest
+     steps:
+-      - uses: actions/checkout@v4
+-      - uses: actions/setup-node@v4
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+         with:
+           node-version: 22
+           registry-url: https://registry.npmjs.org
+diff --git a/.github/workflows/npm-publish.yml b/.github/workflows/npm-publish.yml
+index 475b70f..711f552 100644
+--- a/.github/workflows/npm-publish.yml
++++ b/.github/workflows/npm-publish.yml
+@@ -102,15 +102,30 @@ jobs:
+         shell: bash
+         run: |
+           set -euo pipefail
+-          published="$(npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version --registry=https://registry.npmjs.org)"
+-          latest="$(npm view "$PACKAGE_NAME" dist-tags.latest --registry=https://registry.npmjs.org)"
+-          [[ "$published" == "$PACKAGE_VERSION" ]]
+-          [[ "$latest" == "$PACKAGE_VERSION" ]]
++          # A new version can take minutes to become readable after `npm publish` succeeds.
++          attempts=40
++          for ((i = 1; i <= attempts; i++)); do
++            # A new version can take a while to appear on the registry after publish.
++          published=""
++          latest=""
++          for attempt in $(seq 1 30); do
++            published="$(npm view "$PACKAGE_NAME@$PACKAGE_VERSION" version --prefer-online --registry=https://registry.npmjs.org 2>/dev/null || true)"
++            latest="$(npm view "$PACKAGE_NAME" dist-tags.latest --prefer-online --registry=https://registry.npmjs.org 2>/dev/null || true)"
++            if [[ "$published" == "$PACKAGE_VERSION" && "$latest" == "$PACKAGE_VERSION" ]]; then
++              break
++            fi
++            echo "Registry not updated yet (attempt $attempt/30); retrying in 20s."
++            sleep 20
++          done
++          if [[ "$published" != "$PACKAGE_VERSION" || "$latest" != "$PACKAGE_VERSION" ]]; then
++            echo "::error::Timed out waiting for $PACKAGE_NAME@$PACKAGE_VERSION (published='$published', latest='$latest')."
++            exit 1
++          fi
+ 
+           tmp="$(mktemp -d)"
+           trap 'rm -rf "$tmp"' EXIT
+           printf 'registry=https://registry.npmjs.org/\n' > "$tmp/npmrc"
+-          npm install --prefix "$tmp" --userconfig "$tmp/npmrc" --ignore-scripts --engine-strict "$PACKAGE_NAME@$PACKAGE_VERSION"
++          npm install --prefix "$tmp" --prefer-online --userconfig "$tmp/npmrc" --prefer-online --ignore-scripts --engine-strict "$PACKAGE_NAME@$PACKAGE_VERSION"
+           "$tmp/node_modules/.bin/mizan" help
+           cd "$tmp"
+           npm --userconfig "$tmp/npmrc" audit signatures
