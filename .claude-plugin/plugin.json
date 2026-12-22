@@ -1,0 +1,15 @@
+{
+  "name": "mizan",
+  "version": "0.4.0",
+  "description": "Policy-first MCP workspace tools. Starts read-only with shell and network disabled.",
+  "author": { "name": "tickwarden", "url": "https://github.com/tickwarden" },
+  "repository": "https://github.com/tickwarden/mizan-workspace-mcp",
+  "license": "MIT",
+  "mcpServers": {
+    "mizan": {
+      "command": "npx",
+      "args": ["-y", "mizan-workspace-mcp@0.4.0", "serve", "--stdio"],
+      "env": { "MIZAN_ROOTS": "${CLAUDE_PROJECT_DIR}" }
+    }
+  }
+}

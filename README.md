@@ -48,7 +48,7 @@ CLI commands reject unknown commands, flags, invalid transport combinations, mal
 - Short-lived access grants and rotating refresh tokens; grant state stores **hashes**, not bearer values. GitHub OAuth app secret is read from `MIZAN_GITHUB_CLIENT_SECRET`, never the policy file.
 - User and MCP conversation isolation: the client-provided protocol session id is bound to one OAuth grant and stored across server restart. Without a client session id, workspace identity falls back to the OAuth grant session. HTTP workspace inventory/adoption is scoped to a hashed GitHub owner identity. Per-account tool toggles are persisted under a hashed owner filename and can only narrow the effective operator policy. Sharing one bearer token intentionally shares its grant scope. `session.isolateWorkspaces=false` shares the account root instead of the per-conversation root.
 - Loopback-first admin UI (`/admin`): policy JSON editor with validation, backups, lint findings and restart notice; audit tail; active grant listing/revocation. Password sessions are `HttpOnly`, `SameSite=Strict`, CSRF-protected on mutations, and rate-limited. The console has no public-bind mode by default.
-- `/lc` is a small informational connector handoff page. It is **not** a general OAuth callback or a universal local-account endpoint.
+- `/lc` is an information page. `/lc/<key>` is a personal MCP URL for a local account (`oauth.localAccounts: true`): get it with `mizan account url NAME` or from the admin console. Sign-in with that account is still required, and the account keeps one workspace across chats.
 - CLI: setup, policy validation/lint, tool inventory, audit-chain verification, stdio/HTTP serving, and optional `gh auth status` check.
 
 ## Quick start
@@ -165,6 +165,10 @@ Deny rules apply to the matched path and everything under it. `tools.limits` (fo
 ### Background jobs, rate limits and policy edits
 
 `mizan_shell` with `background:true` returns a job id for `mizan_jobs` (limit `shell.backgroundTimeoutMs`, default 10 minutes, maximum 1 hour). Jobs share `shell.maxConcurrent`. `tools.perMinute` is a process-wide sliding window. `admin.lockPolicy` blocks policy saves from the web console; use `mizan policy set`. Sealed audit logs are kept next to the active file and are never deleted, so watch disk use.
+
+### Account portal and operators
+
+With `oauth.localAccounts: true`, `/account` lets a user see the personal URL, toggle tools, change the password, sign out everywhere or delete the account. `oauth.signup` is `invite` (default), `first`, `open` or `off`. Accounts listed in `oauth.operators` also get `mizan_operator`. Create an operator account with the CLI before listing its name, so nobody else can register it.
 
 ### Local accounts
 

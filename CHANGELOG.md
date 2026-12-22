@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0 — 2026-12-22
+
+- Fix connections dropping after about an hour (refresh lifetime was never extended past 120 s).
+- Fix Claude Code sign-in (port-less loopback redirect URIs) and ChatGPT client metadata documents.
+- Fix admin console sign-out failing with `origin_mismatch`.
+- Add `/lc/<key>` personal MCP URLs, `mizan account url|rotate-url` and account management in the admin console.
+- Add the `/account` self-service portal and `/invite/<code>` links.
+- Add `oauth.signup` (`invite` default, `first`, `open`, `off`) and `oauth.operators` with the `mizan_operator` tool.
+- Add admin password reset and unlock; removed usernames can no longer be reused.
+- Add a Claude Code plugin manifest.
+
 ## 0.3.0 — 2026-12-22
 
 - Fix `mizan_shell` not finding Node under nvm.
