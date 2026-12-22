@@ -10,6 +10,7 @@ import {atomicWrite} from './paths.js';
 const scrypt=promisify(crypto.scrypt), USER=/^[a-z0-9][a-z0-9_.-]{2,31}$/, MAX_ACCOUNTS=200, MAX_FAILS=8, LOCK_MS=10*60_000;
 const PARAMS={N:16384,r:8,p:1,maxmem:64*1024*1024};
 const name=value=>String(value??'').trim().toLowerCase();
+const newConnector=()=>crypto.randomBytes(24).toString('base64url');
 const codeHash=code=>crypto.createHash('sha256').update(String(code??'').toUpperCase().replace(/[^A-Z0-9]/g,'')).digest('hex');
 
 export function passwordProblem(user,password){
@@ -38,7 +39,7 @@ export class LocalAccounts{
     if(invite!==undefined){const i=data.invites.findIndex(x=>x.expires>Date.now()&&x.hash===codeHash(invite));if(i<0)throw new Error('invalid_invite');data.invites.splice(i,1);}
     if(data.users.some(x=>x.user===id))throw new Error('username_taken');
     if(data.users.length>=MAX_ACCOUNTS)throw new Error('account_limit');
-    data.users.push({user:id,createdAt:Date.now(),...secret});this._save(data);return id;
+    data.users.push({user:id,createdAt:Date.now(),connector:newConnector(),...secret});this._save(data);return id;
   }
   async verify(user,password){
     const id=name(user),now=Date.now(),fail=this.fails.get(id);
@@ -50,6 +51,10 @@ export class LocalAccounts{
     this.fails.set(id,{count:(fail&&fail.until>now?fail.count:0)+1,until:now+LOCK_MS});return false;
   }
   async setPassword(user,password){const id=name(user),problem=passwordProblem(id,password);if(problem)throw new Error(problem);const secret=await this._secret(password),data=this._load(),account=data.users.find(x=>x.user===id);if(!account)throw new Error('account_not_found');Object.assign(account,secret);this._save(data);}
+  // AI-written (Claude): personal /lc/<key> URL. The key selects an account; it does not authenticate.
+  connector(user){const data=this._load(),account=data.users.find(x=>x.user===name(user));if(!account)throw new Error('account_not_found');if(!account.connector){account.connector=newConnector();this._save(data);}return account.connector;}
+  rotateConnector(user){const data=this._load(),account=data.users.find(x=>x.user===name(user));if(!account)throw new Error('account_not_found');account.connector=newConnector();this._save(data);return account.connector;}
+  userForConnector(key){return this._load().users.find(x=>x.connector&&x.connector===String(key))?.user??null;}
   remove(user){const data=this._load(),before=data.users.length;data.users=data.users.filter(x=>x.user!==name(user));if(data.users.length===before)throw new Error('account_not_found');this._save(data);}
   invite(hours=24){const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',code=Array.from({length:12},()=>alphabet[crypto.randomInt(alphabet.length)]).join('');const data=this._load();data.invites=data.invites.filter(x=>x.expires>Date.now()).slice(-49);data.invites.push({hash:codeHash(code),expires:Date.now()+hours*3600_000});this._save(data);return code.match(/.{4}/g).join('-');}
 }
