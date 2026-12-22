@@ -7,7 +7,7 @@
 | hardtools capability | Mizan status | Notes |
 |---|---|---|
 | Read/list/write/edit files; exact edits, hash guards | Implemented | Namespaced `mizan_*`; strict opt-in writes; no-clobber/if-hash controls. |
-| Glob and search | Implemented | Bounded walk, literal default, worker-isolated regex; `mizan_search` respects nested `.gitignore` rules by default with an explicit opt-out. Glob output itself does not yet apply ignore files. |
+| Glob and search | Implemented | Bounded walk, literal default, worker-isolated regex; both `mizan_glob` and `mizan_search` respect nested `.gitignore` rules by default with an explicit opt-out. |
 | mkdir, move, reversible trash, restore, undo | Implemented | Mizan's own trash/index format; do not mix with hardtools data. |
 | Preview and permanently empty trash | Ported in first feature batch | `mizan_empty_trash` previews by default; irreversible deletion requires `confirm:true`, writes enabled. |
 | Shell and session variables | Partial / deliberately different | Mizan supports literal `argv` and session variables; no shell pipelines, background execution, or workspace shell/container. Shell runs as the OS account and is not a sandbox. |
