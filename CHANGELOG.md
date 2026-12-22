@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add background shell jobs (`mizan_shell` `background:true`, `mizan_jobs`), `tools.perMinute`, `admin.lockPolicy` and `mizan policy set`.
+- Rotate full audit logs (`audit.rotate`, default on) instead of refusing every tool call.
+- Bound the undo journal (50 entries, 8 MiB).
+- Cancel scheduled calls and background jobs when a session is revoked, expired, rotated or stopped.
+- Drop stored OAuth grants at startup for logins no longer in `allowedLogins`.
 - Security: `denyRead`, `denyWrite` and `sensitiveGlobs` now cover whole subtrees (previously search, glob, write, edit and share ignored directory rules), and `**/` also matches at the root.
 - Security: moving or trashing a directory is refused when it contains denied paths.
 - Security: tools can no longer address `.mizan-trash` directly, which allowed the trash index to be corrupted.

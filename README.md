@@ -162,6 +162,10 @@ Allow rules are literal command prefixes: `"git status"` permits that prefix and
 
 Deny rules apply to the matched path and everything under it. `tools.limits` (for example `{"mizan_shell": 20}`) caps calls per engine session; a new session or a restart resets the count, so it is a runaway guard, not a quota. `mizan policy explain PATH [POLICY]` shows whether a path is readable and writable, and the reason if not.
 
+### Background jobs, rate limits and policy edits
+
+`mizan_shell` with `background:true` returns a job id for `mizan_jobs` (limit `shell.backgroundTimeoutMs`, default 10 minutes, maximum 1 hour). Jobs share `shell.maxConcurrent`. `tools.perMinute` is a process-wide sliding window. `admin.lockPolicy` blocks policy saves from the web console; use `mizan policy set`. Sealed audit logs are kept next to the active file and are never deleted, so watch disk use.
+
 ## HTTP and GitHub OAuth
 
 HTTP mode is for controlled integration testing and deployment behind a trusted TLS reverse proxy. Set `MIZAN_PUBLIC_URL=https://your-host.example` to the public **origin only**; the server checks `Host` against it. Do not expose the built-in admin UI directly to the public Internet.
