@@ -64,6 +64,8 @@ mizan serve --stdio
 
 For a source checkout, invoke the CLI with `node src/cli.js` instead of `mizan`.
 
+`mizan config edit` opens the policy with `code --wait`. Close the editor tab to finish: a valid edit is saved (the old file is kept as `.bak-*`), an invalid one leaves the policy untouched. Set `MIZAN_EDITOR` to use another editor.
+
 ### Workspace backup and restore
 
 Backups are not automatic and are never uploaded. With `fs.allowWrite:true`, call `mizan_workspace_backup` with `{"action":"create"}`; use `{"action":"list"}` to see owner-scoped snapshots and `{"action":"verify","backup_id":"…"}` to validate every file hash. Backups are stored under `MIZAN_STATE_DIR/backups/` with restrictive permissions and HMAC-authenticated manifests. They are **not encrypted**; keep the state directory on protected storage and offsite-copy it only through your own trusted backup process.
