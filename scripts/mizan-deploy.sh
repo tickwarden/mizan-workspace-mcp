@@ -4,14 +4,20 @@
 # Layout:  Codespaces port -> proxy (FRONT_PORT) -> Mizan (BACKEND_PORT)
 # BACKEND_PORT must match admin.port in your Mizan policy file.
 #
+# Deploys origin/$BRANCH (default: main). Never edits, commits or pushes.
+#
 # Options:
+#   BRANCH=name     deploy another branch from origin
 #   PUBLIC_PORT=1   make the forwarded port public
 #   OPEN_LINK=0     print the Claude connector link without opening it
 set -euo pipefail
 
+# Everything is inside main() so that updating this file mid-run is safe.
+main() {
+
 FRONT_PORT="${FRONT_PORT:-8787}"
 BACKEND_PORT="${BACKEND_PORT:-8788}"
-BRANCH="${BRANCH:-fix/origin-check}"
+BRANCH="${BRANCH:-main}"
 LOG="${LOG:-$HOME/mizan-server.log}"
 PROXY_LOG="${PROXY_LOG:-$HOME/mizan-proxy.log}"
 CONNECTOR_NAME="${CONNECTOR_NAME:-Mizan}"
@@ -31,27 +37,17 @@ export MIZAN_PUBLIC_URL="${MIZAN_PUBLIC_URL%/}"
 : "${MIZAN_GITHUB_CLIENT_SECRET:?not exported in this terminal}"
 HOST="${MIZAN_PUBLIC_URL#https://}"
 
-# 2) Remove the temporary debug line (never commit it), then apply the fix
-sed -i 's|console.error("ORIGIN-DEBUG",[^;]*);||' src/input.js
-sed -i "s/'referrer-policy':'no-referrer'/'referrer-policy':'same-origin'/" src/input.js
+# 2) Run exactly what is on origin/$BRANCH
+[[ -z "$(git status --porcelain --untracked-files=no)" ]] ||
+  die "Uncommitted changes. Review with 'git diff HEAD', then 'git stash' them."
+git fetch origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
+git switch "$BRANCH" 2>/dev/null || git switch -c "$BRANCH" --track "origin/$BRANCH"
+git merge --ff-only "origin/$BRANCH" || die "Local $BRANCH has diverged from origin/$BRANCH."
+[[ "$(git rev-parse HEAD)" == "$(git rev-parse "origin/$BRANCH")" ]] ||
+  die "Local $BRANCH has commits that are not on origin/$BRANCH."
+echo "Deploying: $(git log -1 --format='%h %s')"
 
-# 3) Test
-env -u MIZAN_PUBLIC_URL npm test
-
-# 4) Commit and push to a separate branch, not main
-if [[ "$(git branch --show-current)" == "main" ]]; then
-  git switch "$BRANCH" 2>/dev/null || git switch -c "$BRANCH"
-fi
-if ! git diff --quiet HEAD -- src/input.js; then
-  git commit \
-    -m "fix: send Origin on input form submit (referrer-policy same-origin)" \
-    -m "Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01B1X3XfdMPFfSTz7Z2fngWS" \
-    -- src/input.js
-fi
-git push -u origin HEAD
-
-# 5) Stop the old Mizan server (the proxy is left running)
+# 3) Stop the old Mizan server (the proxy is left running)
 PATTERN='(cli\.js|mizan) +(serve .*--http|admin)'
 if pgrep -f "$PATTERN" >/dev/null; then
   pkill -TERM -f "$PATTERN" || true
@@ -60,7 +56,7 @@ if pgrep -f "$PATTERN" >/dev/null; then
 fi
 listening "$BACKEND_PORT" && die "Port $BACKEND_PORT is still in use."
 
-# 6) Start Mizan in the background
+# 4) Start Mizan in the background
 nohup setsid node src/cli.js serve --http >>"$LOG" 2>&1 &
 
 check() {
@@ -71,7 +67,7 @@ ok=0
 for _ in {1..20}; do check "$BACKEND_PORT" && { ok=1; break; }; sleep 0.5; done
 [[ $ok == 1 ]] || { tail -n 20 "$LOG"; die "Mizan is not answering on port $BACKEND_PORT."; }
 
-# 7) Start the proxy only if nothing is on the front port
+# 5) Start the proxy only if nothing is on the front port
 if ! listening "$FRONT_PORT"; then
   PROXY_JS='
 const http=require("http");
@@ -92,12 +88,12 @@ http.createServer((q,s)=>{
 fi
 check "$FRONT_PORT" || die "The proxy on port $FRONT_PORT is not reaching Mizan."
 
-# 8) Optional: port visibility
+# 6) Optional: port visibility
 if [[ "${PUBLIC_PORT:-0}" == 1 && -n "${CODESPACE_NAME:-}" ]]; then
   gh codespace ports visibility "${FRONT_PORT}:public" -c "$CODESPACE_NAME"
 fi
 
-# 9) Claude "Add custom connector" link, prefilled
+# 7) Claude "Add custom connector" link, prefilled
 ENCODED_URL="$(node -p 'encodeURIComponent(process.argv[1])' "${MIZAN_PUBLIC_URL}/mcp")"
 ENCODED_NAME="$(node -p 'encodeURIComponent(process.argv[1])' "$CONNECTOR_NAME")"
 LINK="https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=${ENCODED_NAME}&connectorUrl=${ENCODED_URL}"
@@ -117,3 +113,6 @@ EOF
 if [[ "${OPEN_LINK:-1}" == 1 && -n "${BROWSER:-}" ]]; then
   "$BROWSER" "$LINK" || true
 fi
+}
+
+main "$@"; exit
