@@ -61,10 +61,7 @@ function requestPinned(url, address, timeoutMs, maxBytes, {allowImages=false}={}
         accept: allowImages ? 'image/jpeg,image/png,image/webp' : 'text/plain,text/html,application/json,application/xml,*/*;q=0.2',
         'accept-encoding': 'identity', connection: 'close'
       },
-      lookup: (_host, options, callback) => {
-        if (typeof options === 'function') callback = options;
-        callback(null, address.address, address.family);
-      },
+      lookup: pinnedLookup(address),
       timeout: timeoutMs, maxHeaderSize: 16 * 1024, agent: false
     }, response => {
       const status = response.statusCode || 0;
@@ -99,6 +96,15 @@ function requestPinned(url, address, timeoutMs, maxBytes, {allowImages=false}={}
     req.on('error', error => finish(reject, error));
     req.end();
   });
+}
+
+// AI-assisted fix (Claude): Node 20+ asks for all addresses; a single-string reply broke every fetch.
+export function pinnedLookup({address,family}) {
+  return (_host, options, callback) => {
+    if (typeof options === 'function') callback = options;
+    if (options?.all) callback(null, [{address,family}]);
+    else callback(null, address, family);
+  };
 }
 
 export async function safeFetchRaw(policy, input, {maxBytes:requestedMax,allowImages=false}={}) {
