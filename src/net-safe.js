@@ -37,7 +37,7 @@ async function resolvePublic(host) {
     if (!safeAddress(host)) throw new Error('private_or_reserved_ip');
     return [{ address: host, family: 4 }];
   }
-  const addresses = await dns.lookup(host, { all: true, verbatim: true });
+  const addresses = (await dns.lookup(host, { all: true, verbatim: true })).filter(row => row.family === 4);
   if (!addresses.length || addresses.some(row => !safeAddress(row.address))) {
     throw new Error('dns_resolved_to_non_public_address');
   }
