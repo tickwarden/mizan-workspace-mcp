@@ -23,7 +23,7 @@
 | External upload transfer | Implemented | `mizan_transfer_file` is hidden unless explicit absolute `transfer.sources` directories are configured; regular files only, symlinks/hardlinks refused, writes stay within the destination root and honor hash/size guards. |
 | New shell environment and stop guidance | Implemented for HTTP | `mizan_new_environment` rotates to a persisted per-session root and preserves the old environment; `mizan_stop` clears session variables/forms and returns a directive without pretending to close the client chat. |
 | Per-user tool toggles and full operator actions | Partial | Mizan now persists owner-scoped tool preferences that can only narrow operator policy; chat-driven account/invite/password operations remain unported. |
-| Account-local authentication, invite/password workflows and `/lc` routing | Not yet ported | GitHub OAuth is the only remote identity provider; `/lc` is informational only. |
+| Account-local authentication, invite/password workflows and `/lc` routing | Implemented, deliberately different | Local accounts, invites and `/lc/<key>` with one workspace per account. Unlike hardtools, the URL alone grants nothing: the owner must sign in. Password changes: `/account`, admin reset or CLI. `mizan_operator` covers account administration for listed operators; passwords never pass through chat. |
 | Audit snapshot export and verification workflow | Implemented with limits | `mizan_audit_export` streams a fixed per-engine JSONL snapshot in bounded base64 chunks (8 MiB maximum, four active snapshots, 15-minute TTL); CLI verification supports pinning the exported head. |
 | Workspace backup, integrity check and restore | Implemented with limits | New `mizan_workspace_backup` and `mizan_workspace_restore` tools use account-hash isolation, HMAC manifests, SHA-256 content checks, fixed bounds and restore preview/no-clobber semantics. Backups are unencrypted local state; restore revalidates against current root/write policy. |
 | Pre-execution controls for tools and CLI commands | Implemented centrally | Every MCP call validates tool availability, closed JSON schema, payload size, policy and shell command/cwd/resource bounds before handler execution. CLI uses a strict command grammar; CI validates tool contracts and package dry-run. Per-operation checks remain mandatory; this is not sandboxing. |
@@ -52,3 +52,7 @@ Port capabilities in small reviewable batches, with Mizan-native APIs and tests 
 ## Verification boundary
 
 Mizan's test suite may be run in the Mizan project. Never run code, tests, package scripts or builds in `/home/user/source-review`; its inspection remains static-only.
+
+## Not ported (0.4.0)
+
+Shell container and workspace egress proxy; login-free and `/c/<key>` public modes; OAuth device flow and GitHub device flow; policy approval workflow; reader app and single-file bundle; ChatGPT plugin templates; Fly deployment, GitHub Actions tunnel and keepalive workflows.

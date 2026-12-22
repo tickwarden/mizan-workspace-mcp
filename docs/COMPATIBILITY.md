@@ -1,10 +1,8 @@
 # MCP client and OAuth compatibility notes
 
-## Endpoint rule: `/mcp` is the protocol URL; `/lc` is not
+## Endpoint rule: `/mcp` and `/lc/<key>`
 
-For Claude or ChatGPT remote connectors, the configured server URL is the MCP transport endpoint, normally `https://host.example/mcp`. The server's `/lc` is a small informational landing page in this project. In the inspected `hardtools` source, `/lc` participates in a local-account/connector path and is not interchangeable with every MCP endpoint. Do not append `/lc` to a connector URL unless the server's own documentation explicitly says to.
-
-A local connector is different from a remote connector. Local stdio clients spawn Node and exchange JSON-RPC over stdin/stdout; their authentication and browser callback constraints differ from hosted web clients.
+`https://host.example/mcp` works for every client. A local account can instead use its personal `https://host.example/lc/<key>` URL (`mizan account url NAME`). That URL only accepts tokens of the owning account and is not itself a credential. A bare `/lc` is only an information page.
 
 ## OAuth surface
 

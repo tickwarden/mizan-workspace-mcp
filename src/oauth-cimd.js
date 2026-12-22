@@ -1,6 +1,6 @@
 import {safeFetchRaw} from './net-safe.js';
 
-const CLIENT_HOSTS=new Set(['claude.ai','claude.com']);
+const CLIENT_HOSTS=new Set(['claude.ai','claude.com','chatgpt.com']);
 const MAX_BYTES=64*1024,MAX_CACHE=100,TTL_MS=60*60*1000;
 const CLIENT_POLICY={network:{enabled:true,allowDomains:[...CLIENT_HOSTS],denyDomains:['localhost','*.localhost','*.local','*.internal'],ports:[443],maxBytes:MAX_BYTES,timeoutMs:5000}};
 const cache=new Map();
@@ -11,7 +11,8 @@ export function isCimdClientId(value){
 
 function validateDocument(clientId,doc,allowRedirect){
  if(!doc||typeof doc!=='object'||Array.isArray(doc)||doc.client_id!==clientId)return null;
- if(doc.token_endpoint_auth_method!==undefined&&doc.token_endpoint_auth_method!=='none')return null;
+ // AI-written (Claude): a document may prefer another method as long as it also lists "none".
+ if(doc.token_endpoint_auth_methods_supported===undefined&&doc.token_endpoint_auth_method!==undefined&&doc.token_endpoint_auth_method!=='none')return null;
  if(doc.token_endpoint_auth_methods_supported!==undefined&&(!Array.isArray(doc.token_endpoint_auth_methods_supported)||!doc.token_endpoint_auth_methods_supported.includes('none')))return null;
  if(doc.grant_types!==undefined&&(!Array.isArray(doc.grant_types)||!doc.grant_types.includes('authorization_code')))return null;
  if(doc.response_types!==undefined&&(!Array.isArray(doc.response_types)||!doc.response_types.includes('code')))return null;
