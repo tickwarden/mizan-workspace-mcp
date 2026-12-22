@@ -13,13 +13,25 @@ export function verifyAudit(text,expectedHead) {
   return{ok:true,entries:seq,head:prev};
 }
 export class AuditLog {
-  constructor(file,{failClosed=true,maxBytes=64*1024*1024}={}) {
+  constructor(file,{failClosed=true,maxBytes=64*1024*1024,rotate=true}={}) {
+    this.rotate=rotate;
     this.file=file?path.resolve(file):null;this.failClosed=failClosed;this.maxBytes=maxBytes;this.prev=ZERO;this.seq=0;
     if(this.file){fs.mkdirSync(path.dirname(this.file),{recursive:true,mode:0o700});try{const st=fs.lstatSync(this.file);if(!st.isFile()||st.isSymbolicLink()||st.nlink!==1)throw new Error('audit file must be a regular single-link file');const v=verifyAudit(fs.readFileSync(this.file,'utf8'));if(!v.ok)throw new Error(`audit chain invalid: ${v.reason}`);this.prev=v.head;this.seq=v.entries;fs.chmodSync(this.file,0o600);}catch(e){if(e.code!=='ENOENT')throw e;fs.writeFileSync(this.file,'',{mode:0o600,flag:'wx'});}}
   }
+  // AI-assisted change (Claude): seal a full log and continue in a new chain instead of blocking every tool.
+  _rotateIfFull(nextBytes){
+    if(!this.file||!this.rotate||this.seq===0||fs.lstatSync(this.file).size+nextBytes<=this.maxBytes)return;
+    const sealed=`${this.file}.${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,head=this.prev,entries=this.seq;
+    fs.renameSync(this.file,sealed);fs.writeFileSync(this.file,'',{mode:0o600,flag:'wx'});this.prev=ZERO;this.seq=0;
+    this._append({type:'segment_start',prev_segment:path.basename(sealed),prev_head:head,prev_entries:entries});
+  }
   write(event) {
+    try{this._rotateIfFull(Buffer.byteLength(JSON.stringify(event))+220);}catch(e){if(this.failClosed)throw new Error(`audit_write_failed: ${e.message}`);}
+    return this._append(event);
+  }
+  _append(event) {
     const body={seq:this.seq,at:new Date().toISOString(),prev:this.prev,...event};const digest=hash(body);const row=JSON.stringify({...body,hash:digest})+'\n';
-    try{if(this.file){const st=fs.lstatSync(this.file);if(!st.isFile()||st.isSymbolicLink()||st.nlink!==1)throw new Error('audit identity changed');if(st.size+Buffer.byteLength(row)>this.maxBytes)throw new Error('audit maxBytes reached');const fd=fs.openSync(this.file,fs.constants.O_WRONLY|fs.constants.O_APPEND|(fs.constants.O_NOFOLLOW??0));try{fs.writeSync(fd,row);fs.fsyncSync(fd);}finally{fs.closeSync(fd);}}this.prev=digest;this.seq++;return digest;}
+    try{if(this.file){const st=fs.lstatSync(this.file);if(!st.isFile()||st.isSymbolicLink()||st.nlink!==1)throw new Error('audit identity changed');if(st.size+Buffer.byteLength(row)>this.maxBytes&&event.type!=='segment_start')throw new Error('audit maxBytes reached');const fd=fs.openSync(this.file,fs.constants.O_WRONLY|fs.constants.O_APPEND|(fs.constants.O_NOFOLLOW??0));try{fs.writeSync(fd,row);fs.fsyncSync(fd);}finally{fs.closeSync(fd);}}this.prev=digest;this.seq++;return digest;}
     catch(e){if(this.failClosed)throw new Error(`audit_write_failed: ${e.message}`);return null;}
   }
   export(){if(!this.file)return'';const fd=fs.openSync(this.file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));try{const st=fs.fstatSync(fd);if(!st.isFile()||st.nlink!==1||st.size>this.maxBytes)throw new Error('audit_export_file_unsafe_or_too_large');return fs.readFileSync(fd,'utf8');}finally{fs.closeSync(fd);}}

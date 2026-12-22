@@ -7,14 +7,48 @@ export const isSensitivePath=value=>SECRET.test(value);
 const LOCKED=/(^|\/)(\.git|\.mizan)(\/|$)|(^|\/)\.mcp\.json$/i;
 const within=(a,b)=>{const r=path.relative(a,b);return r===''||(r!=='..'&&!r.startsWith(`..${path.sep}`)&&!path.isAbsolute(r));};
 export const relativeFor=(root,file)=>path.relative(root,file).split(path.sep).join('/')||'.';
-function patternRx(pattern){let out='^';for(let i=0;i<pattern.length;i++){const c=pattern[i];if(c==='*'){if(pattern[i+1]==='*'){out+='.*';i++;}else out+='[^/]*';}else if(c==='?')out+='[^/]';else out+=c.replace(/[|\\{}()[\]^$+?.]/g,'\\$&');}return new RegExp(out+'$');}
-export function isDeniedPath(policy,relative,write=false){const patterns=write?policy.fs.denyWrite:[...policy.fs.denyRead,...policy.fs.sensitiveGlobs];return patterns.some(p=>patternRx(p).test(relative));}
+// AI-assisted change (Claude): deny rules cover whole subtrees. See CREDITS.md.
+const TRASH=/(^|\/)\.mizan-trash(\/|$)/i;
+function patternRx(pattern){
+  const clean=pattern.replace(/^(?:\.?\/)+/,'').replace(/(?:\/\*\*)+\/?$|\/+$/,'');
+  let out='^';
+  for(let i=0;i<clean.length;i++){
+    const c=clean[i];
+    if(c==='*'&&clean[i+1]==='*'){i++;if(clean[i+1]==='/'){i++;out+='(?:.*/)?';}else out+='.*';}
+    else if(c==='*')out+='[^/]*';
+    else if(c==='?')out+='[^/]';
+    else out+=c.replace(/[|\\{}()[\]^$+?.]/g,'\\$&');
+  }
+  return new RegExp(out+'$');
+}
+export function isDeniedPath(policy,relative,write=false){
+  const patterns=write?policy.fs.denyWrite:[...policy.fs.denyRead,...policy.fs.sensitiveGlobs];
+  if(!patterns.length)return false;
+  const parts=relative.split('/'),prefixes=parts.map((_,i)=>parts.slice(0,i+1).join('/'));
+  return patterns.some(pattern=>{const rx=patternRx(pattern);return prefixes.some(prefix=>rx.test(prefix));});
+}
+// Moving or trashing a directory must not relocate denied descendants out from under their rule.
+export function assertMovable(policy,{root,absolute}){
+  if(!policy.fs.denyRead.length&&!policy.fs.denyWrite.length&&!policy.fs.sensitiveGlobs.length)return;
+  if(!fs.lstatSync(absolute).isDirectory())return;
+  const stack=[absolute];let seen=0;
+  while(stack.length){
+    const dir=stack.pop();
+    for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
+      if(++seen>policy.fs.maxEntries)throw new Error('subtree_too_large_to_verify');
+      const child=path.join(dir,entry.name),relative=relativeFor(root,child);
+      if(isDeniedPath(policy,relative,false)||isDeniedPath(policy,relative,true))throw new Error('denied_descendant');
+      if(entry.isDirectory())stack.push(child);
+    }
+  }
+}
 
 export function resolveSafe(policy,input,{write=false,allowMissing=false,allowRoot=false}={}) {
   if(typeof input!=='string'||!input||input.includes('\0'))throw new Error('invalid_path');
   const absolute=path.resolve(path.isAbsolute(input)?input:path.join(policy.roots[0],input));
   const root=policy.roots.find(r=>within(r,absolute)); if(!root)throw new Error('outside_roots');
   const relative=relativeFor(root,absolute); if(relative==='.'&&!allowRoot)throw new Error('root_operation_refused');
+  if(TRASH.test(relative))throw new Error('protected_path');
   if(SECRET.test(relative))throw new Error(write?'protected_path':'sensitive_path');
   if(isDeniedPath(policy,relative,write))throw new Error(write?'denied_write_path':'denied_read_path');
   if(write&&LOCKED.test(relative))throw new Error('protected_path');

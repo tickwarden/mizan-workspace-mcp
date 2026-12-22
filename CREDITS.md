@@ -1,0 +1,11 @@
+# Credits and AI disclosure
+
+Parts of this repository were written with AI assistance. Earlier work was produced with arena.ai.
+
+The branch `fix/deny-bypasses-and-limits` (December 2026) was written by Claude (Anthropic): subtree-aware deny rules, the trash-path guard, `tools.limits`, tool annotations, `mizan policy explain`, the serverInfo version fix and their tests. A second batch adds background jobs, per-minute limits, the policy lock, `policy set`, audit rotation and lifecycle fixes, also written by Claude. A third batch adds local accounts, durable undo, shell deny rules and a Dockerfile.
+
+## hardtools
+
+`src/accounts.js` and `src/shell-rules.js` are adapted from [hardtools](https://github.com/tickwarden/hardtools):
+
+MIT License, Copyright (c) 2026 hardtools contributors. Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
