@@ -75,7 +75,9 @@ export async function startHttpServer(basePolicy,{host=basePolicy.admin.host,por
  const activeMcpStreams=()=>[...mcpStreams.values()].reduce((n,set)=>n+set.size,0);
  const server=http.createServer(async(req,res)=>{
   const u=new URL(req.url,'http://local.invalid'), origin=baseUrl(), expectedHost=publicUrl()?.host, resourceBase=origin||`http://${req.headers.host}`;
-  if(expectedHost&&req.headers.host!==expectedHost){res.writeHead(421);return res.end('Misdirected Request');}
+  // AI-written (Claude): a local port forwarder (e.g. Codespaces) may send a loopback Host to a loopback-bound server.
+  const forwarded=loopback&&['127.0.0.1','localhost','[::1]'].includes((req.headers.host||'').replace(/:\d+$/,''));
+  if(expectedHost&&req.headers.host!==expectedHost&&!forwarded){res.writeHead(421);return res.end('Misdirected Request');}
   if(!expectedHost&&!['127.0.0.1','localhost','[::1]'].includes((req.headers.host||'').replace(/:\d+$/,''))){res.writeHead(421);return res.end('Host not allowed');}
   res.setHeader('referrer-policy',u.pathname.startsWith('/admin')?'same-origin':'no-referrer');res.setHeader('x-frame-options','DENY');
   const adminOrigin=`${req.socket.encrypted?'https':'http'}://${req.headers.host}`;
