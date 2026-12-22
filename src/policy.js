@@ -12,7 +12,7 @@ const ALLOWED = {
   oauth: new Set(['githubClientId','githubScopes','allowedLogins','allowedEmails','requireVerifiedEmail','redirectUris']),
   admin: new Set(['host','port']),
   session: new Set(['isolateWorkspaces','ttlSeconds']),
-  tools: new Set(['disabled']),
+  tools: new Set(['disabled','limits']),
   transfer: new Set(['sources'])
 };
 export const DEFAULTS = Object.freeze({
@@ -47,7 +47,7 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
     oauth:{githubScopes:[...DEFAULTS.githubScopes],allowedLogins:[],allowedEmails:[],requireVerifiedEmail:false,redirectUris:[],...(raw.oauth??{})},
     admin:{host:'127.0.0.1',port:8787,...(raw.admin??{})},
     session:{isolateWorkspaces:DEFAULTS.sessionIsolation,ttlSeconds:43200,...(raw.session??{})},
-    tools:{disabled:[],...(raw.tools??{})},
+    tools:{disabled:[],limits:{},...(raw.tools??{})},
     transfer:{sources:[],...(raw.transfer??{})}
   };
   for (const [k,v] of Object.entries({maxReadBytes:p.fs.maxReadBytes,maxWriteBytes:p.fs.maxWriteBytes,maxEntries:p.fs.maxEntries,'shell.timeoutMs':p.shell.timeoutMs,'shell.maxOutputBytes':p.shell.maxOutputBytes,'shell.maxConcurrent':p.shell.maxConcurrent,'admin.port':p.admin.port,'session.ttlSeconds':p.session.ttlSeconds,'audit.maxBytes':p.audit.maxBytes,'network.maxBytes':p.network.maxBytes,'network.timeoutMs':p.network.timeoutMs})) int(v,k);
@@ -59,6 +59,7 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
   stringArray(p.tools.disabled,'tools.disabled');stringArray(p.transfer.sources,'transfer.sources');
   const transferRoots=p.transfer.sources.map(source=>{if(!path.isAbsolute(source))throw new Error('transfer.sources entries must be absolute paths');const absolute=path.resolve(source),st=fs.lstatSync(absolute);if(!st.isDirectory()||st.isSymbolicLink())throw new Error('transfer source must be a real directory');const canonicalSource=fs.realpathSync(absolute);if(canonicalSource===path.parse(canonicalSource).root||canonicalSource===os.homedir())throw new Error('transfer source cannot be a filesystem root or home directory');if(canonical.some(root=>within(root,canonicalSource)||within(canonicalSource,root)))throw new Error('transfer source must not overlap a workspace root');return canonicalSource;});if(new Set(transferRoots).size!==transferRoots.length)throw new Error('transfer.sources must be unique');p.transfer.sources=transferRoots;
   const knownTools=new Set(toolDefinitions().map(x=>x.name));for(const name of p.tools.disabled)if(!knownTools.has(name))throw new Error(`unknown tool in tools.disabled: ${name}`);
+  object(p.tools.limits,'tools.limits');for(const [name,limit] of Object.entries(p.tools.limits)){if(!knownTools.has(name)||['mizan_status','mizan_list_all_tools','mizan_manage_tool'].includes(name))throw new Error(`tool cannot be limited: ${name}`);int(limit,`tools.limits.${name}`);}
   if(typeof p.audit.failClosed!=='boolean'||typeof p.oauth.requireVerifiedEmail!=='boolean'||typeof p.session.isolateWorkspaces!=='boolean')throw new Error('audit.failClosed, oauth.requireVerifiedEmail and session.isolateWorkspaces must be booleans');
   if(typeof p.admin.host!=='string'||!p.admin.host.trim()||p.admin.port>65535)throw new Error('admin host/port invalid');
   if(!Array.isArray(p.network.schemes)||p.network.schemes.some(x=>x!=='https'))throw new Error('network.schemes supports HTTPS only');

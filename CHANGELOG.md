@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Security: `denyRead`, `denyWrite` and `sensitiveGlobs` now cover whole subtrees (previously search, glob, write, edit and share ignored directory rules), and `**/` also matches at the root.
+- Security: moving or trashing a directory is refused when it contains denied paths.
+- Security: tools can no longer address `.mizan-trash` directly, which allowed the trash index to be corrupted.
+- Add `tools.limits` per-session call budgets, MCP tool annotations and `mizan policy explain`.
+- Report the package version in MCP `serverInfo` (was hard-coded to 0.1.0).
 - Harden the manual npm release workflow with pinned Actions, Node 22/24/26 verification, release-version guards, npm provenance, clean-install smoke checks and registry signature verification.
 - Make `mizan_glob` respect nested `.gitignore` rules by default, with an explicit opt-out.
 - Persist bounded HTTP share snapshots across server restarts in the private state directory; retain volatile stdio shares and disclose that HTTP snapshots are unencrypted at rest.
