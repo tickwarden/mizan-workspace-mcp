@@ -5,7 +5,7 @@ COPY package.json ./
 COPY src ./src
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
 RUN chmod 755 ./docker-entrypoint.sh
-RUN mkdir -p /state /workspace && chown node:node /state /workspace
+RUN mkdir -p /state /workspace /config && chown node:node /state /workspace /config
 USER node
 ENV MIZAN_STATE_DIR=/state MIZAN_CONFIG=/config/config.json
 EXPOSE 8787
