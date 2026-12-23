@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.1 — 2026-12-23
+
+- `mizan serve --http` opened a public address without being asked. Only `--tunnel` does that now. The setting `admin.tunnel`, which the first start wrote by itself, is ignored; to keep a public address, start with `mizan serve --http --tunnel`.
+- `mizan serve --local` and `mizan serve --tunnel` work without `--http`; before, they were refused.
+- `--local` had no effect on `MIZAN_PUBLIC_URL` and on an `admin.host` that other computers can reach. Now it wins.
+- `npm exec` and `npm start` keep options for themselves, so Mizan started as plain `mizan serve` and waited in silence. It now says so.
+
 ## 0.10.0 — 2026-12-23
 
 A few calls could use up the plan of a Claude or ChatGPT user: one web page cost up to 73,000 tokens, and the model reads every result again on each later turn. Results are now short unless more is asked for:
@@ -12,13 +19,6 @@ A few calls could use up the plan of a Claude or ChatGPT user: one web page cost
 - `mizan_fetch_html` returns at most 20,000 characters at a time and `mizan_audit_export` 4,096 bytes unless `chunk_bytes` says otherwise. `mizan_schedule` shows the result of a call only with `action:get`.
 - JSON comes without indentation, and the tool list is shorter.
 - New setting `tools.maxResultChars`: the most characters one result may have.
-
-Start:
-
-- `mizan serve --http` opened a public address without being asked. Only `--tunnel` does that now. The setting `admin.tunnel`, which the first start wrote by itself, is ignored; to keep a public address, start with `mizan serve --http --tunnel`.
-- `mizan serve --local` and `mizan serve --tunnel` work without `--http`; before, they were refused.
-- `--local` had no effect on `MIZAN_PUBLIC_URL` and on an `admin.host` that other computers can reach. Now it wins.
-- `npm exec` and `npm start` keep options for themselves, so Mizan started as plain `mizan serve` and waited in silence. It now says so.
 
 Server image:
 
