@@ -3,8 +3,11 @@ FROM node:22-alpine
 WORKDIR /app
 COPY package.json ./
 COPY src ./src
+COPY docker-entrypoint.sh ./docker-entrypoint.sh
+RUN chmod 755 ./docker-entrypoint.sh
 RUN mkdir -p /state /workspace && chown node:node /state /workspace
 USER node
 ENV MIZAN_STATE_DIR=/state MIZAN_CONFIG=/config/config.json
 EXPOSE 8787
+ENTRYPOINT ["/app/docker-entrypoint.sh"]
 CMD ["node","src/cli.js","serve","--http"]
