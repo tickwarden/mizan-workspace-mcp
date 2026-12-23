@@ -2,7 +2,7 @@
 
 **Mizan** is a separate, dependency-free Node.js MCP workspace server. It has a strict-by-default policy engine, filesystem tools, opt-in literal-argv shell, SSRF-aware HTTPS fetch, per-session MCP identities, a GitHub OAuth gateway, operator console, and CLI. It is not a fork or drop-in rebrand of `hardtools`.
 
-> **Release status:** `mizan-workspace-mcp@0.2.0` is published on npm as `latest`; the matching early-access GitHub release is [v0.2.0](https://github.com/tickwarden/mizan-workspace-mcp/releases/tag/v0.2.0). This release adds central argument/policy preflight, owner-scoped signed workspace backups, conflict-only restore, and CLI argument validation. Mizan is not independently security-certified, and optional shell execution is not an OS sandbox; review the deployment and threat model before production use.
+> **Source and release status:** The repository source currently declares `mizan-workspace-mcp@0.7.0` in `package.json`. This does not mean `0.7.0` is published: npm publication is a separate, manually verified workflow, and the latest GitHub early-access release currently listed is [v0.2.0](https://github.com/tickwarden/mizan-workspace-mcp/releases/tag/v0.2.0). Check the registry before installing a published version with `npm view mizan-workspace-mcp version`; do not assume the repository version is available on npm. Mizan is not independently security-certified, and optional shell execution is not an OS sandbox; review the deployment and threat model before production use.
 
 ## What is implemented
 
@@ -56,7 +56,9 @@ CLI commands reject unknown commands, flags, invalid transport combinations, mal
 Requires Node.js 22 or newer. The published package has no third-party runtime dependencies.
 
 ```sh
-npm install --global mizan-workspace-mcp@0.2.0
+# Install the current published npm version (it may lag behind main)
+VERSION="$(npm view mizan-workspace-mcp version)"
+npm install --global "mizan-workspace-mcp@$VERSION"
 mizan init --root /path/to/project
 mizan check
 mizan serve --stdio
