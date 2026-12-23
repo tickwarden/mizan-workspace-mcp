@@ -102,3 +102,23 @@ jobs:
           done
           echo '::error::Production health check did not pass within 120 seconds.'
           exit 1
+
+      - name: Smoke test MCP authentication and OAuth discovery
+        env:
+          MIZAN_PUBLIC_URL: https://mizan-ws.fly.dev
+        shell: bash
+        run: |
+          set -euo pipefail
+          response="$(curl --connect-timeout 5 --max-time 8 --silent --show-error -w '\\n%{http_code}' -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"mizan-deploy-smoke","version":"1"}}}' "$MIZAN_PUBLIC_URL/mcp")"
+          status="${response##*\\n'}"
+          body="${response%\\n'*}"
+          if [[ "$status" != "401" ]] || ! grep -Fq '"invalid_token"' <<< "$body"; then
+            echo "::error::The MCP endpoint did not enforce bearer authentication as expected."
+            echo "$response"
+            exit 1
+          fi
+          resource="$(curl --connect-timeout 5 --max-time 8 --fail --silent --show-error "$MIZAN_PUBLIC_URL/.well-known/oauth-protected-resource/mcp")"
+          printf '%s' "$resource" | node -e 'const d=JSON.parse(require("node:fs").readFileSync(0,"utf8")); const base=process.argv[1]; if(d.resource!==base+"/mcp"||!d.authorization_servers?.includes(base)||!d.bearer_methods_supported?.includes("header"))process.exit(1);' "$MIZAN_PUBLIC_URL"
+          authorization="$(curl --connect-timeout 5 --max-time 8 --fail --silent --show-error "$MIZAN_PUBLIC_URL/.well-known/oauth-authorization-server")"
+          printf '%s' "$authorization" | node -e 'const d=JSON.parse(require("node:fs").readFileSync(0,"utf8")); const base=process.argv[1]; if(d.issuer!==base||d.authorization_endpoint!==base+"/oauth/authorize"||d.token_endpoint!==base+"/token"||d.device_authorization_endpoint!==base+"/device_authorization")process.exit(1);' "$MIZAN_PUBLIC_URL"
+          echo "MCP authentication and OAuth discovery smoke tests passed."
