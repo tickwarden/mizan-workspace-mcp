@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -euxo pipefail
 
 image="${1:-mizan-fly-smoke}"
 suffix="${GITHUB_RUN_ID:-local}-$$"
