@@ -13,6 +13,13 @@ A few calls could use up the plan of a Claude or ChatGPT user: one web page cost
 - JSON comes without indentation, and the tool list is shorter.
 - New setting `tools.maxResultChars`: the most characters one result may have.
 
+Start:
+
+- `mizan serve --http` opened a public address without being asked. Only `--tunnel` does that now. The setting `admin.tunnel`, which the first start wrote by itself, is ignored; to keep a public address, start with `mizan serve --http --tunnel`.
+- `mizan serve --local` and `mizan serve --tunnel` work without `--http`; before, they were refused.
+- `--local` had no effect on `MIZAN_PUBLIC_URL` and on an `admin.host` that other computers can reach. Now it wins.
+- `npm exec` and `npm start` keep options for themselves, so Mizan started as plain `mizan serve` and waited in silence. It now says so.
+
 Server image:
 
 - Ubuntu 26.04 instead of Alpine, with common command-line programs, compilers and Python packages.

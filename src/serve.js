@@ -20,18 +20,22 @@ export function chooseFolder(stateDir,cwd=process.cwd()){
 }
 /** The first `mizan serve --http` on a computer: one owner, one folder, everything switched on, sign-in required. */
 export function writeStarterPolicy(file,stateDir){
- const raw={profile:'open',roots:[chooseFolder(stateDir)],fs:{allowWrite:true},shell:{enabled:true,allowCommands:['*']},network:{enabled:true,allowDomains:['*']},oauth:{localAccounts:true,signup:'invite'},session:{isolateWorkspaces:false},admin:{host:'127.0.0.1',port:8787,tunnel:true}};
+ const raw={profile:'open',roots:[chooseFolder(stateDir)],fs:{allowWrite:true},shell:{enabled:true,allowCommands:['*']},network:{enabled:true,allowDomains:['*']},oauth:{localAccounts:true,signup:'invite'},session:{isolateWorkspaces:false},admin:{host:'127.0.0.1',port:8787}};
  validatePolicy(raw);fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});fs.writeFileSync(file,JSON.stringify(raw,null,2)+'\n',{flag:'wx',mode:0o600});
 }
 export function randomPassword(){const alphabet='abcdefghjkmnpqrstuvwxyz23456789';return Array.from({length:20},(_,i)=>(i&&i%5===0?'-':'')+alphabet[crypto.randomInt(alphabet.length)]).join('');}
 const access=p=>['read',p.fs.allowWrite&&'write',p.shell.enabled&&'shell',p.network.enabled&&'internet'].filter(Boolean).join(', ');
 
+/** A public address is opened only for `tunnel:true`; `tunnel:false` also overrules an address set elsewhere. */
 export async function serveHttp(policy,{stateDir,tunnel,log=console.error,findTunnel=findCloudflared,waitReachable=reachable}={}){
+ if(tunnel===false){
+  const ignored=[!LOOPBACK.includes(policy.admin.host)&&`admin.host ${policy.admin.host}`,process.env.MIZAN_PUBLIC_URL&&'MIZAN_PUBLIC_URL'].filter(Boolean);
+  if(ignored.length){log(`Because of --local, not used: ${ignored.join(', ')}`);delete process.env.MIZAN_PUBLIC_URL;policy={...policy,admin:{...policy.admin,host:'127.0.0.1'}};}
+ }
  const fixedUrl=process.env.MIZAN_PUBLIC_URL,github=Boolean(policy.oauth.githubClientId&&process.env.MIZAN_GITHUB_CLIENT_SECRET),local=LOOPBACK.includes(policy.admin.host);
  // Without any way to sign in, HTTP mode is useless. Then this is a personal server: one owner, the configured folder.
- // With an admin password it may be a local console that worked before; that one does not become public by itself.
- if(!policy.oauth.localAccounts&&!github&&local)policy={...policy,oauth:{...policy.oauth,localAccounts:true,signup:'invite'},session:{...policy.session,isolateWorkspaces:false},admin:{...policy.admin,tunnel:!process.env.MIZAN_ADMIN_PASSWORD}};
- const publish=!fixedUrl&&local&&(tunnel??policy.admin.tunnel),accounts=new LocalAccounts(stateDir);
+ if(!policy.oauth.localAccounts&&!github&&local)policy={...policy,oauth:{...policy.oauth,localAccounts:true,signup:'invite'},session:{...policy.session,isolateWorkspaces:false}};
+ const publish=Boolean(tunnel)&&local,accounts=new LocalAccounts(stateDir);
  if(tunnel&&fixedUrl)throw new Error('--tunnel and MIZAN_PUBLIC_URL exclude each other: the address is already fixed');
  const {server,summary,close}=await startHttpServer(policy,{admin:Boolean(process.env.MIZAN_ADMIN_PASSWORD),oauth:true});
  await new Promise((resolve,reject)=>{server.once('listening',resolve);server.once('error',e=>reject(e.code==='EADDRINUSE'?new Error(`port ${policy.admin.port} is in use. Mizan may already be running. Another port: ${COMMAND} policy set admin.port ${policy.admin.port+1}`):e));});
@@ -58,7 +62,7 @@ export async function serveHttp(policy,{stateDir,tunnel,log=console.error,findTu
   const {accounts:count,grants}=summary();log(`State: ${stateDir} (${count} local account(s), ${grants} active grant(s))`);password=null;
  };
  const connect='Claude or ChatGPT: add the address as a custom connector and sign in.';
- if(!publish){announce(fixedUrl?new URL(fixedUrl).origin:here,fixedUrl?[connect]:[`Only this computer can reach the address. For a public one: ${COMMAND} serve --http --tunnel`]);return stopped;}
+ if(!publish){announce(fixedUrl?new URL(fixedUrl).origin:here,fixedUrl?[connect]:[`Only this computer can reach the address. Claude and ChatGPT on the web need a public one: ${COMMAND} serve --http --tunnel`]);return stopped;}
 
  const publishForever=async()=>{
   let binary=null,failed=false;

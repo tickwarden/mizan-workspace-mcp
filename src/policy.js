@@ -6,7 +6,8 @@ import {realTarget,stateDirectory,within} from './paths.js';
 
 const ROOT_KEYS = new Set(['profile','roots','fs','shell','network','audit','oauth','admin','session','tools','transfer','guard']);
 // Settings and tools of removed features. Policies that still name them keep working; `mizan check` reports them.
-const RETIRED_KEYS = ['domains','oauth.operators'];
+const RETIRED_KEYS = ['domains','oauth.operators','admin.tunnel'];
+export const isRetired = key => RETIRED_KEYS.some(x=>key===x||key.startsWith(`${x}.`));
 const RETIRED_TOOLS = new Set(['mizan_add_domain','mizan_list_domain','mizan_get_domain','mizan_edit_domain','mizan_remove_domain','mizan_operator','mizan_list_all_tools','mizan_manage_tool']);
 function withoutRetired(raw) {
   const copy={...raw},found=[];
@@ -24,7 +25,7 @@ const ALLOWED = {
   network: new Set(['enabled','allowDomains','denyDomains','schemes','ports','maxBytes','timeoutMs']),
   audit: new Set(['file','failClosed','maxBytes','rotate']),
   oauth: new Set(['githubClientId','githubScopes','allowedLogins','allowedEmails','requireVerifiedEmail','redirectUris','localAccounts','signup']),
-  admin: new Set(['host','port','lockPolicy','tunnel']),
+  admin: new Set(['host','port','lockPolicy']),
   session: new Set(['isolateWorkspaces','ttlSeconds']),
   tools: new Set(['disabled','limits','perMinute','maxResultChars']),
   transfer: new Set(['sources']),
@@ -61,7 +62,7 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
     network:{enabled:false,allowDomains:[],denyDomains:['localhost','*.localhost','*.local','*.internal'],schemes:['https'],ports:[443],maxBytes:1_048_576,timeoutMs:10_000,...(raw.network??{})},
     audit:{file:null,failClosed:DEFAULTS.auditFailClosed,maxBytes:64*1024*1024,rotate:true,...(raw.audit??{})},
     oauth:{githubScopes:[...DEFAULTS.githubScopes],allowedLogins:[],allowedEmails:[],requireVerifiedEmail:false,redirectUris:[],localAccounts:false,signup:'invite',...(raw.oauth??{})},
-    admin:{host:'127.0.0.1',port:8787,lockPolicy:false,tunnel:false,...(raw.admin??{})},
+    admin:{host:'127.0.0.1',port:8787,lockPolicy:false,...(raw.admin??{})},
     session:{isolateWorkspaces:DEFAULTS.sessionIsolation,ttlSeconds:43200,...(raw.session??{})},
     tools:{disabled:[],limits:{},perMinute:{},maxResultChars:20_000,...(raw.tools??{})},
     transfer:{sources:[],...(raw.transfer??{})},
@@ -100,7 +101,7 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
   if(typeof p.oauth.localAccounts!=='boolean'||typeof p.fs.persistUndo!=='boolean')throw new Error('oauth.localAccounts and fs.persistUndo must be booleans');
   if(!['invite','first','open','off'].includes(p.oauth.signup))throw new Error('oauth.signup must be invite, first, open, or off');
   for(const k of ['denyCommands','denyArgs'])stringArray(p.shell[k],`shell.${k}`);
-  if(typeof p.audit.rotate!=='boolean'||typeof p.admin.lockPolicy!=='boolean'||typeof p.admin.tunnel!=='boolean')throw new Error('audit.rotate, admin.lockPolicy and admin.tunnel must be booleans');
+  if(typeof p.audit.rotate!=='boolean'||typeof p.admin.lockPolicy!=='boolean')throw new Error('audit.rotate and admin.lockPolicy must be booleans');
   if(typeof p.audit.failClosed!=='boolean'||typeof p.oauth.requireVerifiedEmail!=='boolean'||typeof p.session.isolateWorkspaces!=='boolean')throw new Error('audit.failClosed, oauth.requireVerifiedEmail and session.isolateWorkspaces must be booleans');
   if(typeof p.admin.host!=='string'||!p.admin.host.trim()||p.admin.port>65535)throw new Error('admin host/port invalid');
   if(!Array.isArray(p.network.schemes)||p.network.schemes.some(x=>x!=='https'))throw new Error('network.schemes supports HTTPS only');
@@ -131,7 +132,7 @@ export function loadPolicy(file=process.env.MIZAN_CONFIG) {
 }
 export function lintPolicy(p) {
   const a=[];
-  for (const key of p.retired ?? []) a.push({level:'info',code:'retired-setting',message:`${key} belongs to a removed feature and is ignored.`});
+  for (const key of p.retired ?? []) a.push({level:'info',code:'retired-setting',message:key==='admin.tunnel'?'admin.tunnel is ignored. A public address opens only with: mizan serve --http --tunnel':`${key} belongs to a removed feature and is ignored.`});
   if (p.profile==='open') a.push({level:'warning',code:'open-profile',message:'Open mode is not a sandbox; use only for a trusted single-user environment.'});
   if (p.shell.enabled&&!p.shell.allowCommands.length) a.push({level:'warning',code:'shell-allows-nothing',message:'Shell is enabled but shell.allowCommands is empty, so every command is refused. ["*"] allows all.'});
   if (p.network.enabled&&!p.network.allowDomains.length) a.push({level:'warning',code:'network-allows-nothing',message:'Network is enabled but network.allowDomains is empty, so every address is refused. ["*"] allows all.'});
