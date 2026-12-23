@@ -29,3 +29,15 @@ test('Fabric asset allowlist and logo filters fail closed without Commons fallba
  const unknown=await imageSearch(p,{query:'Minecraft Forge logo'},f.get);assert.match(unknown.content[0].text,/No verified official/);assert.equal(f.requests.length,0);
  const redirect=await imageSearch(p,{query:'Minecraft Fabric logo'},async()=>({url:'https://evil.example/logo.png',status:200,content_type:'image/png',body_bytes:png(52,56),bytes:33,redirects:1}));assert.match(redirect.content[0].text,/could not be fetched/);
 });
+
+
+test('Wikimedia maxlag responses are retried once with a bounded delay',async()=>{
+ const f=fixture();let attempts=0;
+ const result=await imageSearch(policy(),{query:'sample',previews:false},async(p,url,options)=>{
+  attempts++;
+  if(attempts===1)return{url,status:200,content_type:'application/json',body:JSON.stringify({error:{code:'maxlag',info:'Waiting for replicas'}}),bytes:64};
+  return f.get(p,url,options);
+ });
+ assert.equal(attempts,2);
+ assert.equal(result.content.filter(x=>x.type==='text').length,2);
+});

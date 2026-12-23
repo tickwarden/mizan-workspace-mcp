@@ -70,6 +70,10 @@ test('HTTP workspace persists across grants and MCP reconnects but stays isolate
 
  const shares=JSON.parse(await call(aliceAfterDelete,20,'mizan_share',{action:'list'}));
  assert.ok(shares.shares.some(item=>item.id===share.id));
+ const listedInputs=JSON.parse(await call(aliceAfterDelete,24,'mizan_user_input',{action:'list'}));
+ assert.ok(listedInputs.requests.some(item=>item.request_id===input.request_id&&item.status==='ready'));
+ const listedAsks=JSON.parse(await call(aliceAfterDelete,25,'mizan_ask',{action:'list'}));
+ assert.ok(listedAsks.requests.some(item=>item.request_id===ask.request_id&&item.status==='ready'));
  const downloaded=await fetch(share.url);
  assert.equal(downloaded.status,200);
  assert.equal(await downloaded.text(),'same account, same workspace');
