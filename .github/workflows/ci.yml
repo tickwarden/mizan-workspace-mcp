@@ -31,3 +31,9 @@ jobs:
 
       - name: Validate source, tool contracts, tests, and package contents
         run: npm run verify
+
+      - name: Build and validate the Fly production image
+        if: matrix.node == 22
+        run: |
+          docker build -t mizan-fly-smoke .
+          docker run --rm --entrypoint node mizan-fly-smoke src/cli.js check /config/config.json
