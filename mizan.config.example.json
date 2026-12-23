@@ -1,4 +1,5 @@
 {
+  "domains": { "enabled": false, "maxPerAccount": 5 },
   "profile": "strict",
   "roots": ["/path/to/your/project"],
   "fs": {
