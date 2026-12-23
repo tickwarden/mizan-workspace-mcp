@@ -228,3 +228,32 @@ The runtime currently permits `read:user`, `user:email`, `read:org`, `repo`, and
 Mizan still does not provide a production-grade OS/container sandbox, durable undo/scheduler state, stdio workspace inventory/adoption, or local account provisioning. HTTP GET/SSE support is keepalive-only; server-initiated notifications and streamed tool responses are not implemented. Transfer sources remain explicit operator allowlists. Interactive forms are HTTP-only and memory-only, expiring on restart. HTTP file shares persist locally but are unencrypted; stdio shares remain memory-only. Workspace backups also persist unencrypted; protect the state directory and test restoration. Local `/lc` is informational, not the original project's local-account connector.
 
 See [SECURITY.md](SECURITY.md), [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md), and [docs/STATIC-REVIEW.md](docs/STATIC-REVIEW.md).
+
+## Custom domains
+
+<!-- AI-written (Claude) -->
+
+Map a domain you own to an app running inside your workspace. Off by default.
+
+```json
+"domains": { "enabled": true, "maxPerAccount": 5 }
+```
+
+| Tool | Purpose |
+|---|---|
+| `mizan_add_domain` | Map `hostname` to `port`; returns the TXT record to create |
+| `mizan_list_domain` | List your domains |
+| `mizan_get_domain` | Verify the TXT record and check whether the app is listening |
+| `mizan_edit_domain` | Change the port or switch routing on or off |
+| `mizan_remove_domain` | Delete the mapping |
+
+Setup:
+
+1. Call `mizan_add_domain`.
+2. Create the returned `_mizan.<hostname>` TXT record.
+3. Point the hostname at the server and add a certificate (on Fly: `fly certs add <hostname> -a <app>`).
+4. Call `mizan_get_domain` until it reports `verified: true`.
+
+Limits: Linux only, running an app needs `shell.enabled`, ports 1024-65535,
+no WebSocket proxying, certificates are added manually, and background jobs
+stop after at most one hour.
