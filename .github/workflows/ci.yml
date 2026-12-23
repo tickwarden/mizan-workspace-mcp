@@ -37,3 +37,7 @@ jobs:
         run: |
           docker build -t mizan-fly-smoke .
           docker run --rm --entrypoint node mizan-fly-smoke src/cli.js check /config/config.json
+
+      - name: Verify startup with a root-owned persistent volume
+        if: matrix.node == 22
+        run: bash scripts/fly-volume-smoke.sh mizan-fly-smoke
