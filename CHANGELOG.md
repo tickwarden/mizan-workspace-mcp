@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0 — 2026-12-23
+
+- Add `shell.container.https`: allowlisted HTTPS egress for the container shell.
+
 ## 0.5.0 — 2026-12-23
 
 - Add the OAuth device flow (`/device`) and a Fly.io deployment example.
