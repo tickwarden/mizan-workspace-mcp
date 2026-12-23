@@ -45,3 +45,22 @@ jobs:
         run: flyctl deploy --remote-only --config fly.toml
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+
+      - name: Verify deployed health endpoint
+        env:
+          MIZAN_PUBLIC_URL: https://mizan-ws.fly.dev
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 12); do
+            if response="$(curl --fail --silent --show-error "$MIZAN_PUBLIC_URL/healthz")"; then
+              if printf '%s' "$response" | node -e 'const data=JSON.parse(require("node:fs").readFileSync(0,"utf8")); if (data.ok !== true || data.service !== "mizan-workspace-mcp") process.exit(1);'; then
+                echo "Production health check passed: $response"
+                exit 0
+              fi
+              echo "Health endpoint returned an unexpected response: $response" >&2
+            fi
+            if [[ "$attempt" -lt 12 ]]; then sleep 10; fi
+          done
+          echo '::error::Production health check did not pass within 120 seconds.'
+          exit 1
