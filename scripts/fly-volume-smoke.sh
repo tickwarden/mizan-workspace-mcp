@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-set -euxo pipefail
+set -euo pipefail
 
 image="${1:-mizan-fly-smoke}"
 suffix="${GITHUB_RUN_ID:-local}-$$"
@@ -24,7 +24,7 @@ docker run --detach --name "$container" \
 
 for attempt in $(seq 1 20); do
   if docker exec "$container" node --input-type=module -e 'const r=await fetch("http://127.0.0.1:8787/healthz");const d=await r.json();if(!r.ok||d.ok!==true||d.service!=="mizan-workspace-mcp")process.exit(1);' 2>/dev/null; then
-    docker exec "$container" node --input-type=module -e 'import fs from "node:fs";import {execFileSync} from "node:child_process";const actual=Number(/^Uid:\\s+(\\d+)/m.exec(fs.readFileSync("/proc/1/status","utf8"))[1]);const expected=Number(execFileSync("id",["-u","node"],{encoding:"utf8"}).trim());if(actual!==expected)process.exit(1);'
+    docker exec "$container" node --input-type=module -e 'import fs from "node:fs";import {execFileSync} from "node:child_process";const actual=Number(/^Uid:\s+(\d+)/m.exec(fs.readFileSync("/proc/1/status","utf8"))[1]);const expected=Number(execFileSync("id",["-u","node"],{encoding:"utf8"}).trim());if(actual!==expected)process.exit(1);'
     test "$(docker exec "$container" stat -c %U /state)" = "node"
     echo "Fly volume startup smoke test passed."
     exit 0
