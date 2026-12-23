@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- AI-written (Claude): `guard.mode` locks state-changing and data-leaking tools after untrusted content enters a session. Off by default, `external` in the Fly config.
+
 ## 0.7.0 — 2026-12-23
 
 - AI-written (Claude): custom domains for workspace apps (`mizan_add/list/get/edit/remove_domain`), off unless `domains.enabled` is true. Needs Linux, `shell.enabled` to run an app, and a certificate added by the operator. No WebSocket proxying.
