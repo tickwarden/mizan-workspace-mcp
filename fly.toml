@@ -9,7 +9,7 @@ app = "mizan-ws"
   MIZAN_CONFIG = "/config/config.json"
 
 [[mounts]]
-  source = "mizan_state"
+  source = "mizan_data"
   destination = "/state"
 
 [http_service]
