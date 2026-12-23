@@ -78,11 +78,14 @@ export async function startHttpServer(basePolicy,{host=basePolicy.admin.host,por
   const device=createDeviceFlow({state,accounts,audit,enabled:Boolean(localEnabled),clientIp});
   const loopback=['127.0.0.1','::1','localhost'].includes(host);const configuredPublic=publicUrl();if(!loopback&&(!configuredPublic||configuredPublic.protocol!=='https:'))throw new Error('Non-loopback HTTP requires an HTTPS MIZAN_PUBLIC_URL and a trusted TLS proxy.');
  const closeMcpStreams=id=>{const streams=mcpStreams.get(id);if(!streams)return; mcpStreams.delete(id);for(const stream of streams){clearInterval(stream.timer);try{stream.res.end();}catch{}}};
- const removeMcpSession=id=>{const session=mcpSessions.get(id)||state.mcpSession(id);closeMcpStreams(id);mcpSessions.delete(id);state.state.mcpSessions=state.state.mcpSessions.filter(x=>x.id!==id);state.save();if(session){const key=`${session.sub}:${session.grantSession}:${id}`;engines.get(key)?.dispose();engines.delete(key);engineGrants.delete(key);shares.revokeOwner(key);inputs.revokeOwner(key);}};
+ // A transport disconnect is not an OAuth-grant revocation. Keep the grant-scoped
+  // runtime alive so forms, shares, schedules, variables and audit snapshots survive
+  // the client's normal DELETE/reinitialize cycle.
+  const removeMcpSession=id=>{closeMcpStreams(id);mcpSessions.delete(id);state.state.mcpSessions=state.state.mcpSessions.filter(x=>x.id!==id);state.save();};
  // AI-assisted fix (Claude): removed accounts and changed passwords must also stop live engines,
  // background jobs and schedules, whichever process (admin, CLI, chat) made the change.
  const sweep=()=>{const versions=accounts.versions(),activeGrants=new Set(state.state.grants.filter(g=>(g.refreshExpires||g.expires)>Date.now()&&(g.accountVersion===undefined||(localEnabled&&versions.get(g.login)===g.accountVersion))).map(g=>g.session));
-  for(const[id,s]of mcpSessions)if(s.expires<Date.now()||!activeGrants.has(s.grantSession)){closeMcpStreams(id);mcpSessions.delete(id);state.state.mcpSessions=state.state.mcpSessions.filter(x=>x.id!==id);const key=`${s.sub}:${s.grantSession}:${id}`;engines.get(key)?.dispose();engines.delete(key);engineGrants.delete(key);shares.revokeOwner(key);inputs.revokeOwner(key);}
+  for(const[id,s]of mcpSessions)if(s.expires<Date.now()||!activeGrants.has(s.grantSession)){closeMcpStreams(id);mcpSessions.delete(id);state.state.mcpSessions=state.state.mcpSessions.filter(x=>x.id!==id);}
   for(const[key,gid]of engineGrants)if(!activeGrants.has(gid)){engines.get(key)?.dispose();engines.delete(key);engineGrants.delete(key);shares.revokeOwner(key);inputs.revokeOwner(key);}};
  const sweeper=setInterval(()=>{try{sweep();}catch(e){console.error(`mizan: session sweep failed: ${e.message}`);}},30_000);sweeper.unref();
  const activeMcpStreams=()=>[...mcpStreams.values()].reduce((n,set)=>n+set.size,0);
@@ -131,9 +134,10 @@ session={sub:grant.sub,login:grant.login,grantSession:grant.session,protocol:neg
     // A workspace belongs to the authenticated account, not to a short-lived
     // OAuth grant or MCP transport session. Keep runtime engines session-scoped,
     // but always resolve the account's files to the same workspace.
-    const fallback=!basePolicy.session.isolateWorkspaces||lc?'shared':sessionId||'grant-fallback',identity=session.sub,engineIdentity=`${session.sub}:${session.grantSession}:${fallback}`;
+    // Scope runtime state to the authenticated grant, not its replaceable MCP transport ID.
+     const fallback=!basePolicy.session.isolateWorkspaces||lc?'shared':'grant',identity=session.sub,engineIdentity=`${session.sub}:${session.grantSession}:${fallback}`;
     const workspace=workspaceStore.open(identity,session.sub),policy={...basePolicy,roots:[workspace.root]};
-    let engine=engines.get(engineIdentity);if(engine){engine.policy=policy;engine.refreshPreferences();}else{const perAudit=new AuditLog(path.join(stateDir(),'audit','grant-'+sha(engineIdentity).slice(0,32)+'.jsonl'),basePolicy.audit);const scopedAudit={write:event=>{perAudit.write(event);audit.write({...event,scope:sha(engineIdentity).slice(0,12)});},checkpoint:()=>perAudit.checkpoint(),export:()=>perAudit.export()};engine=new ToolEngine(policy,scopedAudit,{owner:session.sub,session:fallback,shareOwner:engineIdentity,shares,shareBaseUrl:resourceBase,inputs,inputOwner:engineIdentity,inputBaseUrl:resourceBase,workspaceStore,workspaceIdentity:identity,workspaceId:workspace.id});engines.set(engineIdentity,engine);engineGrants.set(engineIdentity,session.grantSession);}
+    let engine=engines.get(engineIdentity);if(engine){engine.policy=policy;engine.session=sessionId||fallback;engine.refreshPreferences();}else{const perAudit=new AuditLog(path.join(stateDir(),'audit','grant-'+sha(engineIdentity).slice(0,32)+'.jsonl'),basePolicy.audit);const scopedAudit={write:event=>{perAudit.write(event);audit.write({...event,scope:sha(engineIdentity).slice(0,12)});},checkpoint:()=>perAudit.checkpoint(),export:()=>perAudit.export()};engine=new ToolEngine(policy,scopedAudit,{owner:session.sub,session:sessionId||fallback,shareOwner:engineIdentity,shares,shareBaseUrl:resourceBase,inputs,inputOwner:engineIdentity,inputBaseUrl:resourceBase,workspaceStore,workspaceIdentity:identity,workspaceId:workspace.id});engines.set(engineIdentity,engine);engineGrants.set(engineIdentity,session.grantSession);}
     const result=await handleJsonRpc(engine,body);if(result===null){res.writeHead(202);return res.end();}const responseHeaders={'mcp-protocol-version':session.protocol||negotiated};if(sessionId)responseHeaders['mcp-session-id']=sessionId;return json(res,200,result,responseHeaders);
    }
    if(u.pathname==='/oauth/authorize'){
