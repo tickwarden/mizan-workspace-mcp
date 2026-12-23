@@ -33,6 +33,9 @@ const redirectMatches=(registered,uri)=>{if(!uri)return false;if(registered.incl
  let u;try{u=new URL(uri);}catch{return false;}if(!isLoopbackHttp(u))return false;
  return registered.some(x=>{try{const r=new URL(x);return isLoopbackHttp(r)&&r.hostname===u.hostname&&r.pathname===u.pathname&&r.search===u.search;}catch{return false;}});
 };
+// AI-assisted fix (Claude): behind a TLS proxy every user shares one socket address, so one person
+// could exhaust the sign-in limits for all. Set only to a header the trusted proxy itself writes.
+export const clientIp=req=>(process.env.MIZAN_CLIENT_IP_HEADER&&String(req.headers[process.env.MIZAN_CLIENT_IP_HEADER.toLowerCase()]||'').split(',').at(-1).trim())||req.socket.remoteAddress||'unknown';
 const LC_PATH=/^\/lc\/([A-Za-z0-9_-]{32})(?:\/mcp)?$/;
 const allowedRedirect=(uri,policy)=>{
  try{const u=new URL(uri);if(u.username||u.password||u.hash)return false;if(policy.oauth.redirectUris.includes(uri))return true;
@@ -68,10 +71,16 @@ export async function startHttpServer(basePolicy,{host=basePolicy.admin.host,por
   res.writeHead(302,{location:dest.href,'cache-control':'no-store'});res.end();};
  // AI-written (Claude): end every grant and live engine of one account.
   const revokeOwner=sub=>{for(const session of new Set(state.state.grants.filter(g=>g.sub===sub).map(g=>g.session))){state.revokeSession(session);for(const[id,s]of mcpSessions)if(s.grantSession===session){closeMcpStreams(id);mcpSessions.delete(id);}for(const[k,g]of engineGrants)if(g===session){engines.get(k)?.dispose();engines.delete(k);engineGrants.delete(k);shares.revokeOwner(k);inputs.revokeOwner(k);}}};
-  const accountWeb=createAccountWeb({accounts,workspaceStore,policy:basePolicy,audit,enabled:Boolean(localEnabled),onRevoke:revokeOwner});
+  const accountWeb=createAccountWeb({accounts,workspaceStore,policy:basePolicy,audit,enabled:Boolean(localEnabled),onRevoke:revokeOwner,clientIp});
   const loopback=['127.0.0.1','::1','localhost'].includes(host);const configuredPublic=publicUrl();if(!loopback&&(!configuredPublic||configuredPublic.protocol!=='https:'))throw new Error('Non-loopback HTTP requires an HTTPS MIZAN_PUBLIC_URL and a trusted TLS proxy.');
  const closeMcpStreams=id=>{const streams=mcpStreams.get(id);if(!streams)return; mcpStreams.delete(id);for(const stream of streams){clearInterval(stream.timer);try{stream.res.end();}catch{}}};
  const removeMcpSession=id=>{const session=mcpSessions.get(id)||state.mcpSession(id);closeMcpStreams(id);mcpSessions.delete(id);state.state.mcpSessions=state.state.mcpSessions.filter(x=>x.id!==id);state.save();if(session){const key=`${session.sub}:${session.grantSession}:${id}`;engines.get(key)?.dispose();engines.delete(key);engineGrants.delete(key);shares.revokeOwner(key);inputs.revokeOwner(key);}};
+ // AI-assisted fix (Claude): removed accounts and changed passwords must also stop live engines,
+ // background jobs and schedules, whichever process (admin, CLI, chat) made the change.
+ const sweep=()=>{const versions=accounts.versions(),activeGrants=new Set(state.state.grants.filter(g=>(g.refreshExpires||g.expires)>Date.now()&&(g.accountVersion===undefined||(localEnabled&&versions.get(g.login)===g.accountVersion))).map(g=>g.session));
+  for(const[id,s]of mcpSessions)if(s.expires<Date.now()||!activeGrants.has(s.grantSession)){closeMcpStreams(id);mcpSessions.delete(id);state.state.mcpSessions=state.state.mcpSessions.filter(x=>x.id!==id);const key=`${s.sub}:${s.grantSession}:${id}`;engines.get(key)?.dispose();engines.delete(key);engineGrants.delete(key);shares.revokeOwner(key);inputs.revokeOwner(key);}
+  for(const[key,gid]of engineGrants)if(!activeGrants.has(gid)){engines.get(key)?.dispose();engines.delete(key);engineGrants.delete(key);shares.revokeOwner(key);inputs.revokeOwner(key);}};
+ const sweeper=setInterval(()=>{try{sweep();}catch(e){console.error(`mizan: session sweep failed: ${e.message}`);}},30_000);sweeper.unref();
  const activeMcpStreams=()=>[...mcpStreams.values()].reduce((n,set)=>n+set.size,0);
  const server=http.createServer(async(req,res)=>{
   const u=new URL(req.url,'http://local.invalid'), origin=baseUrl(), expectedHost=publicUrl()?.host, resourceBase=origin||`http://${req.headers.host}`;
@@ -101,7 +110,7 @@ export async function startHttpServer(basePolicy,{host=basePolicy.admin.host,por
     }
     if(req.method!=='POST'){res.writeHead(405,{'allow':'POST, GET, DELETE','content-type':'text/plain'});return res.end('MCP endpoint supports POST, GET event stream, and DELETE session');}
     const auth=/^Bearer\s+([A-Za-z0-9_-]+)$/i.exec(req.headers.authorization||'');if(!auth)return json(res,401,{error:'invalid_token'},{'www-authenticate':`Bearer resource_metadata="${resourceBase}/.well-known/oauth-protected-resource/mcp"`});
-    const grant=live(state.access(auth[1]));if(!grant)return json(res,401,{error:'invalid_token'});const activeGrants=new Set(state.state.grants.filter(g=>(g.refreshExpires||g.expires)>Date.now()).map(g=>g.session));for(const[id,s]of mcpSessions)if(s.expires<Date.now()||!activeGrants.has(s.grantSession)){closeMcpStreams(id);mcpSessions.delete(id);state.state.mcpSessions=state.state.mcpSessions.filter(x=>x.id!==id);const expiredKey=`${s.sub}:${s.grantSession}:${id}`;engines.get(expiredKey)?.dispose();engines.delete(expiredKey);engineGrants.delete(expiredKey);shares.revokeOwner(expiredKey);inputs.revokeOwner(expiredKey);}for(const[key,gid]of engineGrants)if(!activeGrants.has(gid)){engines.get(key)?.dispose();engines.delete(key);engineGrants.delete(key);shares.revokeOwner(key);inputs.revokeOwner(key);}
+    const grant=live(state.access(auth[1]));if(!grant)return json(res,401,{error:'invalid_token'});sweep();
     const protocolHeader=req.headers['mcp-protocol-version'];if(protocolHeader&&!['2024-11-05','2025-03-26','2025-06-18','2025-11-25'].includes(protocolHeader))return json(res,400,{error:'unsupported_protocol_version'});
     const body=JSON.parse(await readBody(req,1_000_000));const negotiated=body?.method==='initialize'&&SUPPORTED_PROTOCOLS.has(body?.params?.protocolVersion)?body.params.protocolVersion:(protocolHeader||PROTOCOL);let sessionId=req.headers['mcp-session-id'];let session;
     if(sessionId){session=mcpSessions.get(sessionId)||state.mcpSession(sessionId);if(!session||session.expires<Date.now()||session.grantSession!==grant.session||Boolean(session.lc)!==Boolean(lc))return json(res,404,{error:'invalid_or_expired_session'});if(protocolHeader&&session.protocol!==protocolHeader)return json(res,400,{error:'protocol_version_mismatch'});mcpSessions.set(sessionId,session);}
@@ -141,7 +150,7 @@ session={sub:grant.sub,login:grant.login,grantSession:grant.session,protocol:neg
     const b=await formBody(req),flow=b.get('flow'),record=oauthFlows.get(flow),cookie=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('mizan_local='))?.slice(12);
     if(!record?.local||record.created<Date.now()-600_000||!safeEqual(cookie||'',record.cookie))return json(res,400,{error:'invalid_oauth_state'});
     if(req.headers.origin&&req.headers.origin!=='null'&&req.headers.origin!==new URL(resourceBase).origin)return json(res,403,{error:'origin_mismatch'});
-    const ip=req.socket.remoteAddress||'unknown',bucket=localAttempts.get(ip)??{n:0,start:Date.now()};if(Date.now()-bucket.start>600_000){bucket.n=0;bucket.start=Date.now();}if(++bucket.n>30)return json(res,429,{error:'too_many_attempts'});localAttempts.set(ip,bucket);
+    const ip=clientIp(req),bucket=localAttempts.get(ip)??{n:0,start:Date.now()};if(Date.now()-bucket.start>600_000){bucket.n=0;bucket.start=Date.now();}if(++bucket.n>30)return json(res,429,{error:'too_many_attempts'});localAttempts.set(ip,bucket);
     const user=String(b.get('user')||'').trim().toLowerCase(),password=b.get('password')||'',invite=(b.get('invite')||'').trim();
     if(record.owner&&(user!==record.owner||invite))return json(res,401,{error:'wrong_username_or_password_or_locked'});
     if(invite&&basePolicy.oauth.signup==='off')return json(res,403,{error:'registration_closed'});
@@ -161,7 +170,7 @@ session={sub:grant.sub,login:grant.login,grantSession:grant.session,protocol:neg
     issueCode(res,record,{sub:`github:${login.toLowerCase()}`,login});return;
    }
    if(u.pathname==='/register'&&req.method==='POST'){
-    if(!oauth)return json(res,404,{error:'not_found'});const ip=req.socket.remoteAddress||'unknown',now=Date.now(),bucket=registrations.get(ip)||{n:0,start:now};if(now-bucket.start>900_000){bucket.n=0;bucket.start=now;}if(++bucket.n>20)return json(res,429,{error:'registration_rate_limited'});registrations.set(ip,bucket);if(state.state.clients.length>=1000)return json(res,503,{error:'client_registration_capacity'});
+    if(!oauth)return json(res,404,{error:'not_found'});const ip=clientIp(req),now=Date.now(),bucket=registrations.get(ip)||{n:0,start:now};if(now-bucket.start>900_000){bucket.n=0;bucket.start=now;}if(++bucket.n>20)return json(res,429,{error:'registration_rate_limited'});registrations.set(ip,bucket);if(state.state.clients.length>=1000)return json(res,503,{error:'client_registration_capacity'});
     const b=JSON.parse(await readBody(req,32_000));if(!Array.isArray(b.redirect_uris)||!b.redirect_uris.length||b.redirect_uris.length>10||b.redirect_uris.some(x=>typeof x!=='string'||x.length>2048||!allowedRedirect(x,basePolicy)))return json(res,400,{error:'invalid_redirect_uri'});if(b.token_endpoint_auth_method&&b.token_endpoint_auth_method!=='none')return json(res,400,{error:'unsupported_client_auth'});
     const id=random(24);state.addClient({id,redirect_uris:[...new Set(b.redirect_uris)],name:String(b.client_name||'MCP client').slice(0,120),created:Date.now()});return json(res,201,{client_id:id,client_name:String(b.client_name||'MCP client').slice(0,120),redirect_uris:b.redirect_uris,token_endpoint_auth_method:'none',grant_types:['authorization_code','refresh_token'],response_types:['code'],scope:'mcp'});
    }
@@ -186,7 +195,7 @@ session={sub:grant.sub,login:grant.login,grantSession:grant.session,protocol:neg
    }
    if(u.pathname==='/admin/login'&&req.method==='GET')return html(res,200,`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Mizan Admin · Sign in</title><style>body{font:16px system-ui;background:#101827;color:#e7edf7;max-width:480px;margin:12vh auto;padding:2rem}input,button{font:inherit;padding:.7rem;margin:.4rem 0;width:100%;box-sizing:border-box}button{background:#48d1a0;border:0;font-weight:700}small{color:#abc}</style><h1>Mizan Admin</h1><p>Local operator console. Do not expose without TLS and an upstream access gate.</p><form method="post"><label>Password<br><input name="password" type="password" autocomplete="current-password" required></label><button>Sign in</button></form>`);
    if(u.pathname==='/admin/login'&&req.method==='POST'){
-    const ip=req.socket.remoteAddress||'unknown',a=attempts.get(ip)||{n:0,until:0};if(a.until>Date.now())return html(res,429,'Too many attempts; wait and retry.');const b=await formBody(req),password=b.get('password')||'';if(!adminPassword||!await verifyPassword(password,adminPassword)){a.n++;if(a.n>=5){a.n=0;a.until=Date.now()+60_000;}attempts.set(ip,a);return html(res,401,'<h1>Sign-in failed</h1><a href="/admin/login">Try again</a>');}attempts.delete(ip);const sid=random(32),csrf=random(24);adminSessions.set(sid,{csrf,exp:Date.now()+8*60*60*1000});res.writeHead(303,{location:'/admin', 'set-cookie':`mizan_admin=${sid}; HttpOnly; SameSite=Strict; Path=/admin; Max-Age=28800${origin?.startsWith('https:')?'; Secure':''}`});return res.end();
+    const ip=clientIp(req),a=attempts.get(ip)||{n:0,until:0};if(a.until>Date.now())return html(res,429,'Too many attempts; wait and retry.');const b=await formBody(req),password=b.get('password')||'';if(!adminPassword||!await verifyPassword(password,adminPassword)){a.n++;if(a.n>=5){a.n=0;a.until=Date.now()+60_000;}attempts.set(ip,a);return html(res,401,'<h1>Sign-in failed</h1><a href="/admin/login">Try again</a>');}attempts.delete(ip);const sid=random(32),csrf=random(24);adminSessions.set(sid,{csrf,exp:Date.now()+8*60*60*1000});res.writeHead(303,{location:'/admin', 'set-cookie':`mizan_admin=${sid}; HttpOnly; SameSite=Strict; Path=/admin; Max-Age=28800${origin?.startsWith('https:')?'; Secure':''}`});return res.end();
    }
    if(u.pathname==='/admin/logout'&&req.method==='POST'){const s=getAdmin();requireSameOrigin();const logoutBody=await formBody(req);if(!csrfValid(req,s.csrf)&&!safeEqual(logoutBody.get('csrf')||'',s.csrf))return json(res,403,{error:'csrf'});const sid=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('mizan_admin='))?.slice(12);adminSessions.delete(sid);res.writeHead(303,{location:'/admin/login','set-cookie':'mizan_admin=; HttpOnly; SameSite=Strict; Path=/admin; Max-Age=0'});return res.end();}
    if(u.pathname==='/admin'||u.pathname.startsWith('/admin/api/')){
@@ -222,7 +231,7 @@ session={sub:grant.sub,login:grant.login,grantSession:grant.session,protocol:neg
   }catch(e){if(e.message==='admin_login_required')return res.writeHead(303,{location:'/admin/login'}),res.end();if(e.message==='origin_mismatch')return json(res,403,{error:'origin_mismatch'});return json(res,500,{error:'internal_error',message:String(e.message).slice(0,200)});}
  });
  server.headersTimeout=10_000;server.requestTimeout=30_000;server.maxHeadersCount=100;
- server.on('close',()=>{for(const engine of engines.values())engine.dispose();});
+ server.on('close',()=>{clearInterval(sweeper);for(const engine of engines.values())engine.dispose();});
  server.listen(port,host);return{server,state,audit,close:()=>{for(const id of mcpStreams.keys())closeMcpStreams(id);return new Promise(r=>server.close(r));}};
 }
 function adminPage(csrf){return`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Mizan operator console</title><style>
