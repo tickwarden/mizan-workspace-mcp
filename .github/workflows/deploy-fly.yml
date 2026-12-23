@@ -73,6 +73,20 @@ jobs:
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
 
+      - name: Capture Fly machine diagnostics
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          echo '=== Fly machine list ==='
+          flyctl machine list --app mizan-ws
+          echo '=== Fly app status ==='
+          flyctl status --app mizan-ws
+          echo '=== Recent Fly application logs ==='
+          flyctl logs --app mizan-ws --no-tail
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+
 
   health:
     name: Verify production health
