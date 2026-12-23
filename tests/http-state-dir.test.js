@@ -23,3 +23,12 @@ test('HTTP root serves a landing page with the service entry points',async t=>{
  t.after(async()=>{await runtime.close();fs.rmSync(tmp,{recursive:true,force:true});if(old.state===undefined)delete process.env.MIZAN_STATE_DIR;else process.env.MIZAN_STATE_DIR=old.state;if(old.public===undefined)delete process.env.MIZAN_PUBLIC_URL;else process.env.MIZAN_PUBLIC_URL=old.public;if(old.password===undefined)delete process.env.MIZAN_ADMIN_PASSWORD;else process.env.MIZAN_ADMIN_PASSWORD=old.password;});
  const address=runtime.server.address(),base=`http://127.0.0.1:${address.port}`,response=await fetch(base+'/');assert.equal(response.status,200);assert.ok(response.headers.get('content-type').includes('text/html'));const body=await response.text();assert.ok(body.includes('Mizan Workspace'));assert.ok(body.includes('href="/lc"'));assert.ok(body.includes('href="/account"'));assert.ok(body.includes('href="/admin/login"'));assert.ok(body.includes('href="/healthz"'));
 });
+
+
+test('Fly health check accepts the private Machine Host header',async t=>{
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'mizan-fly-health-'));const old={state:process.env.MIZAN_STATE_DIR,public:process.env.MIZAN_PUBLIC_URL,password:process.env.MIZAN_ADMIN_PASSWORD};
+ process.env.MIZAN_STATE_DIR=path.join(tmp,'state');process.env.MIZAN_PUBLIC_URL='https://mizan-ws.fly.dev';process.env.MIZAN_ADMIN_PASSWORD='test-only-password';
+ const root=path.join(tmp,'root');fs.mkdirSync(root);const runtime=await startHttpServer(validatePolicy({profile:'balanced',roots:[root]}),{host:'127.0.0.1',port:0,admin:true,oauth:false});await once(runtime.server,'listening');
+ t.after(async()=>{await runtime.close();fs.rmSync(tmp,{recursive:true,force:true});if(old.state===undefined)delete process.env.MIZAN_STATE_DIR;else process.env.MIZAN_STATE_DIR=old.state;if(old.public===undefined)delete process.env.MIZAN_PUBLIC_URL;else process.env.MIZAN_PUBLIC_URL=old.public;if(old.password===undefined)delete process.env.MIZAN_ADMIN_PASSWORD;else process.env.MIZAN_ADMIN_PASSWORD=old.password;});
+ const address=runtime.server.address(),response=await fetch(`http://127.0.0.1:${address.port}/healthz`,{headers:{host:'fdaa::1234:8787'}});assert.equal(response.status,200);const body=await response.json();assert.equal(body.ok,true);assert.equal(body.service,'mizan-workspace-mcp');
+});
