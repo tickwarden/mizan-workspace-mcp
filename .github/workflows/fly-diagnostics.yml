@@ -23,6 +23,8 @@ jobs:
     steps:
       - name: Install flyctl
         uses: superfly/flyctl-actions/setup-flyctl@bbcd1a56a152a17ba6a0f72011ea586b7364cbaa # pinned, verified upstream commit
+        with:
+          version: 0.5.40
 
       - name: Read app status
         continue-on-error: true
