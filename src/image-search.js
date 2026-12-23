@@ -41,7 +41,7 @@ export async function imageSearch(policy,args,get=safeFetchRaw){
  let api,data;
  for(let attempt=0;attempt<2;attempt++){
   api=await get(policy,apiUrl.href,{maxBytes:512*1024});
-  if(api.url!==apiUrl.href||api.status!==200||api.bytes>512*1024||!/^application\\/json(?:\\s*;|$)/i.test(api.content_type))throw new Error('commons_search_unavailable_or_invalid_response');
+  if(api.url!==apiUrl.href||api.status!==200||api.bytes>512*1024||!/^application\/json(?:\s*;|$)/i.test(api.content_type))throw new Error('commons_search_unavailable_or_invalid_response');
   try{data=JSON.parse(api.body);}catch{throw new Error('commons_returned_invalid_json');}
   if(!data||typeof data!=='object')throw new Error('commons_returned_invalid_response');
   if(!data.error)break;
