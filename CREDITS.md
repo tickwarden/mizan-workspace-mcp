@@ -25,3 +25,4 @@ MIT License, Copyright (c) 2026 hardtools contributors. Permission is hereby gra
 - 2026-12-23 · Claude (Anthropic) · `feat: port hardtools workspace egress proxy` · AI ile yazıldı
 - 2026-12-23 · Claude (Anthropic) · `chore(release): 0.6.0` · AI ile yazıldı
 - Claude (AI): .dockerignore fix for the Fly.io build
+- Claude (Anthropic): `feat: custom domain tools` (AI ile yazıldı)
