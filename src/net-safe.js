@@ -58,7 +58,8 @@ function requestPinned(url, address, timeoutMs, maxBytes, {allowImages=false}={}
       protocol: 'https:', hostname: url.hostname, servername: url.hostname,
       port: url.port || 443, path: url.pathname + url.search, method: 'GET',
       headers: {
-        'user-agent': 'mizan-workspace-mcp/0.1',
+        // Wikimedia throttles clients whose User-Agent has no contact address.
+        'user-agent': 'mizan-workspace-mcp (https://github.com/tickwarden/mizan-workspace-mcp)',
         accept: allowImages ? 'image/jpeg,image/png,image/webp' : 'text/plain,text/html,application/json,application/xml,*/*;q=0.2',
         'accept-encoding': 'identity', connection: 'close'
       },

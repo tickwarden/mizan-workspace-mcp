@@ -1,4 +1,5 @@
 // AI-written (Claude): self-service account portal, ported from the hardtools settings pages.
+import {DurableMap} from './durable-map.js';
 import crypto from 'node:crypto';
 import {toolDefinitions} from './tools.js';
 import {loadToolPreferences,saveToolPreferences} from './preferences.js';
@@ -9,7 +10,7 @@ const random=n=>crypto.randomBytes(n).toString('base64url');
 const same=(a,b)=>{const x=Buffer.from(String(a)),y=Buffer.from(String(b));return x.length===y.length&&crypto.timingSafeEqual(x,y);};
 
 export function createAccountWeb({accounts,workspaceStore,policy,audit,enabled,onRevoke,clientIp}){
- const sessions=new Map(),attempts=new Map();
+ const sessions=new DurableMap(accounts.dir,'account-sessions',s=>s.expires<Date.now()),attempts=new Map();
  const signup=policy.oauth.signup;
  function page(res,status,title,body,headers={}){
   res.writeHead(status,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'same-origin','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",...headers});
@@ -19,7 +20,7 @@ export function createAccountWeb({accounts,workspaceStore,policy,audit,enabled,o
  const cookieValue=req=>(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(`${COOKIE}=`))?.slice(COOKIE.length+1);
  function current(req){const id=cookieValue(req),s=id&&sessions.get(id);if(!s)return null;if(s.expires<Date.now()||accounts.version(s.user)!==s.version){sessions.delete(id);return null;}return{id,...s};}
  function signIn(res,user,secure){
-  for(const[k,v]of sessions)if(v.expires<Date.now())sessions.delete(k);if(sessions.size>=2000)sessions.delete(sessions.keys().next().value);
+  sessions.prune();if(sessions.size>=2000)sessions.dropOldest();
   const id=random(32);sessions.set(id,{user,version:accounts.version(user),csrf:random(24),expires:Date.now()+TTL});
   redirect(res,'/account',{'set-cookie':`${COOKIE}=${id}; HttpOnly; SameSite=Strict; Path=/account; Max-Age=${TTL/1000}${secure?'; Secure':''}`});
  }

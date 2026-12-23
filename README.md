@@ -2,7 +2,7 @@
 
 **Mizan** is a separate, dependency-free Node.js MCP workspace server. It has a strict-by-default policy engine, filesystem tools, opt-in literal-argv shell, SSRF-aware HTTPS fetch, per-session MCP identities, a GitHub OAuth gateway, operator console, and CLI. It is not a fork or drop-in rebrand of `hardtools`.
 
-> **Source and release status:** The repository source currently declares `mizan-workspace-mcp@0.7.0` in `package.json`. This does not mean `0.7.0` is published: npm publication is a separate, manually verified workflow, and the latest GitHub early-access release currently listed is [v0.2.0](https://github.com/tickwarden/mizan-workspace-mcp/releases/tag/v0.2.0). Check the registry before installing a published version with `npm view mizan-workspace-mcp version`; do not assume the repository version is available on npm. Mizan is not independently security-certified, and optional shell execution is not an OS sandbox; review the deployment and threat model before production use.
+> **Release status:** npm is the release channel; GitHub Releases stopped at v0.2.0. Run `npm view mizan-workspace-mcp version` for the latest published version, which can be older than `package.json` on `main`.
 
 ## What is implemented
 
@@ -186,7 +186,7 @@ Set `oauth.localAccounts: true`, then `mizan account invite` (the user registers
 
 ### Fly.io production defaults
 
-The active Fly image copies `deploy/fly/config.json` to `/config/config.json`; a `MIZAN_CONFIG_JSON` secret is optional, not required for startup. The included policy uses the strict profile, permits workspace file writes, disables shell and outbound network access, isolates workspaces, enables invite-only local accounts, and fails closed if audit logging fails. The existing Fly `MIZAN_ADMIN_PASSWORD` secret protects `/admin`; `MIZAN_PUBLIC_URL` is configured in the root `fly.toml`. After deployment, sign in at `/admin` and create an invite for the first local account. The admin UI is reachable through the public Fly hostname over HTTPS, but password protection is not an upstream access gate; add a trusted access proxy if your deployment requires one. See [deploy/fly/README.md](deploy/fly/README.md).
+The active Fly image copies `deploy/fly/config.json` to `/config/config.json`; a `MIZAN_CONFIG_JSON` secret is optional, not required for startup. The included policy uses the open profile: file writes, every shell command and all public HTTPS hosts are allowed for anyone with an account. Accounts are invite-only and each has its own workspace, but shell commands run as the server user, so one account can reach the files of another; invite only people you trust. State is kept in `/state/state` on the volume. The existing Fly `MIZAN_ADMIN_PASSWORD` secret protects `/admin`; `MIZAN_PUBLIC_URL` is configured in the root `fly.toml`. After deployment, sign in at `/admin` and create an invite for the first local account. The admin UI is reachable through the public Fly hostname over HTTPS, but password protection is not an upstream access gate; add a trusted access proxy if your deployment requires one. See [deploy/fly/README.md](deploy/fly/README.md).
 
 ### Shell rules and undo
 
@@ -209,7 +209,7 @@ For the admin password, prefer a derived hash in the environment rather than a r
 
 Set `oauth.githubClientId`, at least one explicit `allowedLogins` or `allowedEmails` entry, and scopes in the policy. Empty allowlists are rejected when GitHub OAuth is fully configured; `allowedLogins:["*"]` is an explicit all-account opt-in. The callback registered with GitHub is exactly `https://mcp.example.org/oauth/github/callback`. If there is no client ID, secret or public URL, GitHub OAuth is disabled and `/oauth/authorize` fails closed. HTTP requests to `/mcp` require `Authorization: Bearer …`; OAuth clients discover metadata at `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource/mcp`.
 
-The server accepts JSON POST, authenticated GET event streams (keepalive comments only), and DELETE session requests at `/mcp`. It does not deliver server-initiated SSE messages, MCP tasks, batch notifications, or streaming tool responses. Clients that require those features are not compatible yet. See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) before choosing Claude or ChatGPT remote connectors.
+The server accepts JSON POST, authenticated GET event streams (keepalive comments only), and DELETE session requests at `/mcp`. It does not deliver server-initiated SSE messages, MCP tasks, or streaming tool responses. Clients that require those features are not compatible yet. See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) before choosing Claude or ChatGPT remote connectors.
 
 ### Least-privilege GitHub scopes
 

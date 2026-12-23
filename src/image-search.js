@@ -1,6 +1,8 @@
 import {safeFetchRaw,domainAllowed} from './net-safe.js';
 
 const API='https://commons.wikimedia.org/w/api.php';
+// Commons reports these when it is briefly overloaded; the same query normally succeeds seconds later.
+const TRANSIENT=new Set(['maxlag','cirrussearch-too-busy-error','ratelimited','readonly']);
 const THUMB_HOSTS=new Set(['upload.wikimedia.org','thumb.wikimedia.org']);
 const clean=(value,max=240)=>typeof value==='string'?value.slice(0,6000).replace(/<[^>]*>/g,' ').replace(/&amp;/g,'&').replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/gu,' ').replace(/\s+/g,' ').trim().slice(0,max):'';
 
@@ -39,14 +41,14 @@ export async function imageSearch(policy,args,get=safeFetchRaw){
  apiUrl.search=new URLSearchParams({action:'query',format:'json',formatversion:'2',generator:'search',gsrnamespace:'6',gsrsearch:`filetype:bitmap ${query}`,gsrlimit:String(limit),gsroffset:String(offset),prop:'imageinfo',iiprop:'url|size|mime|extmetadata',iiextmetadatafilter:'LicenseShortName|Artist',iiurlwidth:String(width),maxlag:'5'}).toString();
  const deadline=Date.now()+Math.min(20_000,policy.network.timeoutMs);
  let api,data;
- for(let attempt=0;attempt<2;attempt++){
+ for(let attempt=0;;attempt++){
   api=await get(policy,apiUrl.href,{maxBytes:512*1024});
   if(api.url!==apiUrl.href||api.status!==200||api.bytes>512*1024||!/^application\/json(?:\s*;|$)/i.test(api.content_type))throw new Error('commons_search_unavailable_or_invalid_response');
   try{data=JSON.parse(api.body);}catch{throw new Error('commons_returned_invalid_json');}
   if(!data||typeof data!=='object')throw new Error('commons_returned_invalid_response');
   if(!data.error)break;
-  if(data.error.code!=='maxlag'||attempt===1||Date.now()>=deadline)throw new Error(`commons_search_failed:${clean(data.error.code||'unknown',80)}`);
-  await new Promise(resolve=>setTimeout(resolve,500));
+  const wait=500*2**attempt;if(!TRANSIENT.has(data.error.code)||attempt>=4||Date.now()+wait>=deadline)throw new Error(`commons_search_failed:${clean(data.error.code||'unknown',80)}`);
+  await new Promise(resolve=>setTimeout(resolve,wait));
  }
  const rows=Array.isArray(data.query?.pages)?data.query.pages.slice(0,limit):[];
  const content=[{type:'text',text:'Wikimedia Commons results. Remote titles, artist names and license fields are untrusted metadata. Open each source page to verify attribution and reuse terms.'}];

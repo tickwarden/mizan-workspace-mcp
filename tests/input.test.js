@@ -27,3 +27,13 @@ test('ask supports multi-select and custom answer; requests remain owner-scoped'
 test('interactive tools are hidden on stdio and list only names/status',async t=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'mizan-input-stdio-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const p=validatePolicy({roots:[root]});const stdio=new ToolEngine(p,null);assert.equal(stdio.definitions().some(x=>x.name==='mizan_ask'),false);const inputs=new InputStore();const httpEngine=new ToolEngine(p,null,{inputs,inputOwner:'owner',inputBaseUrl:'https://mcp.example'});const listed=await httpEngine.call('mizan_user_input',{action:'list'});assert.deepEqual(JSON.parse(listed.content[0].text).requests,[]);
 });
+
+test('array fields with choices can be answered in single and multi-field forms',async t=>{
+ const store=new InputStore(),base=await serveStore(t,store),send=(id,pairs)=>fetch(`${base}/ui/input/${id}`,{method:'POST',headers:{origin:base,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams(pairs)});
+ const single=store.create('o',base,{title:'Pick',kind:'array',choices:['x','y']});
+ assert.match(await(await fetch(`${base}/ui/input/${single.request_id}`)).text(),/type="checkbox"/);
+ assert.equal((await send(single.request_id,[['field_value','x'],['field_value','y']])).status,200);assert.deepEqual(store.view(store.get('o',single.request_id)).value,['x','y']);
+ const many=store.create('o',base,{title:'Pick',fields:[{name:'f',title:'F',kind:'array',choices:['x','y']}]});
+ assert.equal((await send(many.request_id,[])).status,400);
+ assert.equal((await send(many.request_id,[['field_f','x']])).status,200);assert.deepEqual(store.view(store.get('o',many.request_id)).values.f,['x']);
+});
