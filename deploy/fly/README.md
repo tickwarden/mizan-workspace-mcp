@@ -35,7 +35,7 @@ One file can have up to 512 KB; `fs.maxWriteBytes` in `config.json` changes that
 
 The image is Ubuntu 26.04 with common programs for shell commands: Git, Python with pandas and matplotlib, Node.js with pnpm, C and C++ compilers, database clients, ffmpeg, ImageMagick, pandoc and more. The full list is in the `Dockerfile`.
 
-`pip install` and `npm install` work for every account. `apt` does not, because commands never run as root. To add a program for everyone, put its name in the `Dockerfile` and deploy.
+`pip install` and `npm install` work for every account. Only files in the workspace survive a restart of the machine, so install Python packages there: `python3 -m venv .venv && .venv/bin/pip install NAME`. `apt` does not, because commands never run as root. To add a program for everyone, put its name in the `Dockerfile` and deploy.
 
 ## The included policy
 
