@@ -29,6 +29,7 @@ export class LocalAccounts{
   _load(){try{const st=fs.lstatSync(this.file);if(!st.isFile()||st.nlink!==1)throw new Error('accounts_file_unsafe');const data=JSON.parse(fs.readFileSync(this.file,'utf8'));if(!Array.isArray(data.users)||!Array.isArray(data.invites))throw new Error('accounts_file_invalid');return data;}catch(e){if(e.code==='ENOENT')return{users:[],invites:[]};throw e;}}
   _save(data){fs.mkdirSync(this.dir,{recursive:true,mode:0o700});atomicWrite(this.file,Buffer.from(JSON.stringify(data,null,2)+'\n'),{overwrite:fs.existsSync(this.file)});}
   list(){return this._load().users.map(({user,createdAt})=>({user,created_at:new Date(createdAt).toISOString()}));}
+  versions(){return new Map(this._load().users.map(x=>[x.user,x.version]));}
   // Changes whenever the password changes or the account is recreated; grants are bound to it.
   version(user){return this._load().users.find(x=>x.user===name(user))?.version??null;}
   async _secret(password){const salt=crypto.randomBytes(16).toString('base64url');return{salt,hash:(await scrypt(String(password),salt,64,PARAMS)).toString('base64url'),version:crypto.randomBytes(12).toString('hex')};}
@@ -47,11 +48,13 @@ export class LocalAccounts{
   async verify(user,password){
     const id=name(user),now=Date.now(),key=`${this.file}\0${id}`,fail=FAILS.get(key);
     if(fail&&fail.count>=MAX_FAILS&&fail.until>now)return false;
+    // Count before the slow hash, so parallel guesses cannot all slip under the limit.
+    if(FAILS.size>10_000)FAILS.clear();
+    FAILS.set(key,{count:(fail&&fail.until>now?fail.count:0)+1,until:now+LOCK_MS});
     const account=this._load().users.find(x=>x.user===id);
     const actual=await scrypt(String(password??''),account?.salt??'no-such-account',64,PARAMS);
     if(account&&crypto.timingSafeEqual(actual,Buffer.from(account.hash,'base64url'))){FAILS.delete(key);return true;}
-    if(FAILS.size>10_000)FAILS.clear();
-    FAILS.set(key,{count:(fail&&fail.until>now?fail.count:0)+1,until:now+LOCK_MS});return false;
+    return false;
   }
   async setPassword(user,password){const id=name(user),problem=passwordProblem(id,password);if(problem)throw new Error(problem);const secret=await this._secret(password),data=this._load(),account=data.users.find(x=>x.user===id);if(!account)throw new Error('account_not_found');Object.assign(account,secret);this._save(data);}
   // AI-written (Claude): personal /lc/<key> URL. The key selects an account; it does not authenticate.
