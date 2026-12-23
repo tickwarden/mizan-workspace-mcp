@@ -3,7 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {toolDefinitions} from './tools.js';
 
-const ROOT_KEYS = new Set(['profile','roots','fs','shell','network','audit','oauth','admin','session','tools','transfer']);
+const ROOT_KEYS = new Set(['profile','roots','fs','shell','network','audit','oauth','admin','session','tools','transfer','domains']);
 const ALLOWED = {
   fs: new Set(['maxReadBytes','maxWriteBytes','maxEntries','allowWrite','denyRead','denyWrite','sensitiveGlobs','persistUndo']),
   shell: new Set(['enabled','allowCommands','timeoutMs','maxOutputBytes','maxConcurrent','envAllow','backgroundTimeoutMs','denyCommands','denyArgs','container']),
@@ -13,7 +13,8 @@ const ALLOWED = {
   admin: new Set(['host','port','lockPolicy']),
   session: new Set(['isolateWorkspaces','ttlSeconds']),
   tools: new Set(['disabled','limits','perMinute']),
-  transfer: new Set(['sources'])
+  transfer: new Set(['sources']),
+  domains: new Set(['enabled','maxPerAccount'])
 };
 export const DEFAULTS = Object.freeze({
   profile:'strict', maxReadBytes:1_048_576, maxWriteBytes:524_288, maxEntries:5_000,
@@ -48,10 +49,13 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
     admin:{host:'127.0.0.1',port:8787,lockPolicy:false,...(raw.admin??{})},
     session:{isolateWorkspaces:DEFAULTS.sessionIsolation,ttlSeconds:43200,...(raw.session??{})},
     tools:{disabled:[],limits:{},perMinute:{},...(raw.tools??{})},
-    transfer:{sources:[],...(raw.transfer??{})}
+    transfer:{sources:[],...(raw.transfer??{})},
+    domains:{enabled:false,maxPerAccount:5,...(raw.domains??{})}
   };
   for (const [k,v] of Object.entries({maxReadBytes:p.fs.maxReadBytes,maxWriteBytes:p.fs.maxWriteBytes,maxEntries:p.fs.maxEntries,'shell.timeoutMs':p.shell.timeoutMs,'shell.maxOutputBytes':p.shell.maxOutputBytes,'shell.maxConcurrent':p.shell.maxConcurrent,'admin.port':p.admin.port,'session.ttlSeconds':p.session.ttlSeconds,'audit.maxBytes':p.audit.maxBytes,'network.maxBytes':p.network.maxBytes,'network.timeoutMs':p.network.timeoutMs})) int(v,k);
   if(p.session.ttlSeconds>7*24*60*60||p.fs.maxReadBytes>64*1024*1024||p.fs.maxWriteBytes>16*1024*1024||p.fs.maxEntries>100_000||p.shell.timeoutMs>120_000||p.shell.maxConcurrent>8||p.shell.maxOutputBytes>16*1024*1024||p.network.maxBytes>16*1024*1024||p.network.timeoutMs>60_000)throw new Error('configured resource budget exceeds hard ceiling');
+  if(typeof p.domains.enabled!=='boolean')throw new Error('domains.enabled must be a boolean');
+  int(p.domains.maxPerAccount,'domains.maxPerAccount');
   for (const k of ['denyRead','denyWrite','sensitiveGlobs']) stringArray(p.fs[k],`fs.${k}`);
   {const c=p.shell.container;if(raw.shell?.container!==undefined)object(raw.shell.container,'shell.container');
    for(const k of Object.keys(c))if(!['enabled','https','image','memoryMb','cpus','pidsLimit'].includes(k))throw new Error(`unknown shell.container key: ${k}`);
