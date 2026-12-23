@@ -31,6 +31,12 @@ fly ssh sftp put report.pdf /state/uploads/report.pdf --app YOUR-APP
 
 One file can have up to 512 KB; `fs.maxWriteBytes` in `config.json` changes that, up to 16 MB.
 
+## Installed programs
+
+The image is Ubuntu 26.04 with common programs for shell commands: Git, Python with pandas and matplotlib, Node.js with pnpm, C and C++ compilers, database clients, ffmpeg, ImageMagick, pandoc and more. The full list is in the `Dockerfile`.
+
+`pip install` and `npm install` work for every account. `apt` does not, because commands never run as root. To add a program for everyone, put its name in the `Dockerfile` and deploy.
+
 ## The included policy
 
 - Files, all commands and all public HTTPS hosts are allowed for every account. Registration needs an invite.

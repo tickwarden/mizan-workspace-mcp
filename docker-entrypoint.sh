@@ -6,7 +6,7 @@ set -eu
 if [ "$(id -u)" -eq 0 ]; then
   mkdir -p /state/uploads /workspace /config
   chown -R node:node /state /workspace /config
-  exec su-exec node "$0" "$@"
+  exec gosu node "$0" "$@"
 fi
 
 # Fly.io secrets can provide the complete JSON policy without baking it into

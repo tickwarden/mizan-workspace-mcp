@@ -1,5 +1,8 @@
 app = "mizan-ws"
 
+# The machine has 256 MB of memory. Compilers and package managers often need more for a moment.
+swap_size_mb = 512
+
 [build]
   dockerfile = "Dockerfile"
 

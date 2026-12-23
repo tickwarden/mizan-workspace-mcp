@@ -14,7 +14,7 @@ trap cleanup EXIT
 
 docker volume create "$volume" >/dev/null
 # Match a freshly provisioned Fly volume: the mount root is owned by root.
-docker run --rm --user 0:0 --volume "$volume:/state" node:22-alpine sh -c 'mkdir -p /state && chown root:root /state'
+docker run --rm --user 0:0 --entrypoint sh --volume "$volume:/state" "$image" -c 'chown root:root /state'
 
 docker run --detach --name "$container" \
   --volume "$volume:/state" \
@@ -27,6 +27,7 @@ for attempt in $(seq 1 20); do
     docker exec "$container" node --input-type=module -e 'import fs from "node:fs";import {execFileSync} from "node:child_process";const actual=Number(/^Uid:\s+(\d+)/m.exec(fs.readFileSync("/proc/1/status","utf8"))[1]);const expected=Number(execFileSync("id",["-u","node"],{encoding:"utf8"}).trim());if(actual!==expected)process.exit(1);'
     test "$(docker exec "$container" stat -c %U /state)" = "node"
     echo "Fly volume startup smoke test passed."
+    docker exec --user node "$container" sh -c "$(cat "$(dirname "$0")/image-tools.sh")"
     exit 0
   fi
   sleep 1

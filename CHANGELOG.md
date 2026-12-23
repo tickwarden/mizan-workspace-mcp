@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The server image is Ubuntu 26.04 instead of Alpine and contains common command-line programs, compilers and Python packages. The npm package is unchanged.
+
 ## 0.9.0 — 2026-12-23
 
 Back after their removal in 0.8.0:
