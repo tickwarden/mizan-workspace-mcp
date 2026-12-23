@@ -2,10 +2,9 @@
 // (MIT, Copyright (c) 2026 hardtools contributors). See CREDITS.md.
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import crypto from 'node:crypto';
 import {promisify} from 'node:util';
-import {atomicWrite} from './paths.js';
+import {atomicWrite,stateDirectory} from './paths.js';
 
 const scrypt=promisify(crypto.scrypt), USER=/^[a-z0-9][a-z0-9_.-]{2,31}$/, MAX_ACCOUNTS=200, MAX_FAILS=8, LOCK_MS=10*60_000;
 const PARAMS={N:16384,r:8,p:1,maxmem:64*1024*1024};
@@ -14,6 +13,7 @@ const FAILS=new Map(); // shared, so an unlock reaches the sign-in path
 const newConnector=()=>crypto.randomBytes(24).toString('base64url');
 const codeHash=code=>crypto.createHash('sha256').update(String(code??'').toUpperCase().replace(/[^A-Z0-9]/g,'')).digest('hex');
 
+export const ACCOUNT_ERRORS={invalid_username:'The username needs 3 to 32 characters: a-z, 0-9, dot, dash or underscore.',password_needs_12_characters:'A new password needs at least 12 characters.',password_too_long:'The password is too long.',password_contains_username:'The password must not contain the username.',password_needs_two_character_kinds:'Mix letters with numbers or symbols in the password.',invalid_invite:'This invite code is wrong, used or expired.',username_taken:'This username is taken.',account_limit:'This server accepts no more accounts.',invite_required:'New accounts need an invite code.'};
 export function passwordProblem(user,password){
   const value=String(password??'');
   if(value.length<12)return'password_needs_12_characters';
@@ -24,7 +24,7 @@ export function passwordProblem(user,password){
 }
 
 export class LocalAccounts{
-  constructor(stateDir=process.env.MIZAN_STATE_DIR||path.join(os.homedir(),'.mizan')){this.dir=path.resolve(stateDir);this.file=path.join(this.dir,'local-accounts.json');}
+  constructor(stateDir=stateDirectory()){this.dir=path.resolve(stateDir);this.file=path.join(this.dir,'local-accounts.json');}
   // Re-read every time so CLI changes apply to a running server. A corrupt file throws (fail closed).
   _load(){try{const st=fs.lstatSync(this.file);if(!st.isFile()||st.nlink!==1)throw new Error('accounts_file_unsafe');const data=JSON.parse(fs.readFileSync(this.file,'utf8'));if(!Array.isArray(data.users)||!Array.isArray(data.invites))throw new Error('accounts_file_invalid');return data;}catch(e){if(e.code==='ENOENT')return{users:[],invites:[]};throw e;}}
   _save(data){fs.mkdirSync(this.dir,{recursive:true,mode:0o700});atomicWrite(this.file,Buffer.from(JSON.stringify(data,null,2)+'\n'),{overwrite:fs.existsSync(this.file)});}
@@ -46,12 +46,12 @@ export class LocalAccounts{
     data.users.push({user:id,createdAt:Date.now(),connector:newConnector(),...secret});this._save(data);return id;
   }
   async verify(user,password){
-    const id=name(user),now=Date.now(),key=`${this.file}\0${id}`,fail=FAILS.get(key);
+    const id=name(user),now=Date.now(),key=`${this.file}\0${id}`,account=this._load().users.find(x=>x.user===id);
+    let fail=FAILS.get(key);if(fail&&fail.version!==account?.version)fail=null; // a new password, also one set by another process
     if(fail&&fail.count>=MAX_FAILS&&fail.until>now)return false;
     // Count before the slow hash, so parallel guesses cannot all slip under the limit.
     if(FAILS.size>10_000)FAILS.clear();
-    FAILS.set(key,{count:(fail&&fail.until>now?fail.count:0)+1,until:now+LOCK_MS});
-    const account=this._load().users.find(x=>x.user===id);
+    FAILS.set(key,{count:(fail&&fail.until>now?fail.count:0)+1,until:now+LOCK_MS,version:account?.version});
     const actual=await scrypt(String(password??''),account?.salt??'no-such-account',64,PARAMS);
     if(account&&crypto.timingSafeEqual(actual,Buffer.from(account.hash,'base64url'))){FAILS.delete(key);return true;}
     return false;

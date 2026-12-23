@@ -1,31 +1,32 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import crypto from 'node:crypto';
+import {compileGlob} from './glob.js';
 
 const SECRET=/(^|\/)(\.git|\.env(?:\.[^/]+)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_(?:rsa|ed25519|ecdsa|dsa)[^/]*|\.ssh|\.aws|\.gnupg|\.kube|\.docker)(\/|$)|\.(?:pem|key|p12|pfx|kdbx)$/i;
 export const isSensitivePath=value=>SECRET.test(value);
 const LOCKED=/(^|\/)(\.git|\.mizan)(\/|$)|(^|\/)\.mcp\.json$/i;
-const within=(a,b)=>{const r=path.relative(a,b);return r===''||(r!=='..'&&!r.startsWith(`..${path.sep}`)&&!path.isAbsolute(r));};
+/** Where Mizan keeps accounts, workspaces and logs. */
+export const stateDirectory=()=>path.resolve(process.env.MIZAN_STATE_DIR||path.join(os.homedir(),'.mizan'));
+/** The real path, also when the last folders do not exist yet. */
+export function realTarget(file){const absolute=path.resolve(file);try{return fs.realpathSync(absolute);}catch(e){const parent=path.dirname(absolute);if(e.code!=='ENOENT'||parent===absolute)throw e;return path.join(realTarget(parent),path.basename(absolute));}}
+/** Whether `b` is `a` or lies below it. */
+export const within=(a,b)=>{const r=path.relative(a,b);return r===''||(r!=='..'&&!r.startsWith(`..${path.sep}`)&&!path.isAbsolute(r));};
 export const relativeFor=(root,file)=>path.relative(root,file).split(path.sep).join('/')||'.';
 // AI-assisted change (Claude): deny rules cover whole subtrees. See CREDITS.md.
 const TRASH=/(^|\/)\.mizan-trash(\/|$)/i;
-function patternRx(pattern){
-  const clean=pattern.replace(/^(?:\.?\/)+/,'').replace(/(?:\/\*\*)+\/?$|\/+$/,'');
-  let out='^';
-  for(let i=0;i<clean.length;i++){
-    const c=clean[i];
-    if(c==='*'&&clean[i+1]==='*'){i++;if(clean[i+1]==='/'){i++;out+='(?:.*/)?';}else out+='.*';}
-    else if(c==='*')out+='[^/]*';
-    else if(c==='?')out+='[^/]';
-    else out+=c.replace(/[|\\{}()[\]^$+?.]/g,'\\$&');
-  }
-  return new RegExp(out+'$');
+const compiled=new Map();
+function denyRule(pattern){
+  let rule=compiled.get(pattern);
+  if(!rule){if(compiled.size>=1000)compiled.clear();compiled.set(pattern,rule=compileGlob(pattern.replace(/^(?:\.?\/)+/,'').replace(/(?:\/\*\*)+\/?$|\/+$/,'')));}
+  return rule;
 }
 export function isDeniedPath(policy,relative,write=false){
   const patterns=write?policy.fs.denyWrite:[...policy.fs.denyRead,...policy.fs.sensitiveGlobs];
   if(!patterns.length)return false;
   const parts=relative.split('/'),prefixes=parts.map((_,i)=>parts.slice(0,i+1).join('/'));
-  return patterns.some(pattern=>{const rx=patternRx(pattern);return prefixes.some(prefix=>rx.test(prefix));});
+  return patterns.some(pattern=>{const rule=denyRule(pattern);return prefixes.some(prefix=>rule(prefix));});
 }
 // Moving or trashing a directory must not relocate denied descendants out from under their rule.
 export function assertMovable(policy,{root,absolute}){
@@ -85,4 +86,6 @@ export function atomicWrite(target,data,{overwrite=false,mode,root=null}={}) {
   }finally{if(fd!==undefined)fs.closeSync(fd);try{fs.unlinkSync(tmp);}catch{}}
   });
 }
+/** A few well-known token formats. Files that hold one are not written, shared or copied by the tools. */
+export const looksLikeCredential=text=>/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|\b(?:gh[pousr]_[A-Za-z0-9_]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{20,})\b/.test(text);
 export const sha256=data=>crypto.createHash('sha256').update(data).digest('hex');

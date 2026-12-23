@@ -2,14 +2,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {sha256} from './paths.js';
+import {sha256,within} from './paths.js';
 
 /**
  * Runs shell commands in bubblewrap when Linux allows it. Without this, a command runs as the server's own user and
  * can read the server's environment (admin password), its state directory and the files of every other account.
  * The rest of the file system stays as it was, so installed tools keep working.
  */
-const within=(a,b)=>{const r=path.relative(a,b);return r===''||(r!=='..'&&!r.startsWith(`..${path.sep}`)&&!path.isAbsolute(r));};
 const BASE=['--unshare-user','--unshare-pid','--unshare-ipc','--die-with-parent','--new-session','--cap-drop','ALL','--bind','/','/','--dev','/dev','--proc','/proc'];
 // The full path: the command itself gets a shorter PATH, and Node would look for bwrap there.
 let program=null;
@@ -43,6 +42,7 @@ export function sandboxCommand(policy,{argv,cwd,env,stateDir,privateHome=null}){
  real.filter(root=>within(root,hidden)).forEach(mount);
  if(fs.existsSync(state))args.push('--tmpfs',hidden);
  real.filter(root=>!within(root,hidden)).forEach(mount);
+ for(const source of policy.transfer.sources)args.push('--ro-bind',source,source);
  args.push('--chdir',fs.realpathSync(cwd),'--',...argv);
  return{file:program,args,env:passed,sandboxed:true};
 }

@@ -18,6 +18,7 @@
     "maxConcurrent": 2,
     "envAllow": ["PATH", "LANG", "LC_ALL"]
   },
+  "transfer": { "sources": [] },
   "network": {
     "enabled": false,
     "allowDomains": [],

@@ -70,6 +70,7 @@ With only `MIZAN_ROOTS`, Mizan is read-only. Set `MIZAN_CONFIG` to a policy file
 |---|---|
 | `mizan_list` `mizan_read` `mizan_glob` `mizan_search` | Look at files. Search respects `.gitignore` unless told otherwise. |
 | `mizan_write` `mizan_edit` `mizan_mkdir` `mizan_move` | Change files. Replacing a file needs the hash of the version that was read. |
+| `mizan_transfer_file` | Copy a file into the workspace from a folder outside it. Offered once `transfer.sources` names such a folder. |
 | `mizan_undo` `mizan_trash` `mizan_trash_list` `mizan_restore` `mizan_empty_trash` | Take changes back. Undo survives a restart. |
 | `mizan_workspace_backup` `mizan_workspace_restore` | Save the whole workspace and bring it back. |
 | `mizan_shell` `mizan_jobs` | Run programs, also in the background. |
@@ -78,7 +79,8 @@ With only `MIZAN_ROOTS`, Mizan is read-only. Set `MIZAN_CONFIG` to a policy file
 | `mizan_ask` `mizan_user_input` | Ask the user in a one-time browser form. Secret answers never reach the model. |
 | `mizan_add_var` `mizan_list_vars` `mizan_delete_var` | Variables for commands of this session. |
 | `mizan_memory` `mizan_schedule` | Notes that last; a delayed read-only call. |
-| `mizan_workspace` `mizan_new_environment` | Older workspaces and separate environments of an account. |
+| `mizan_workspace` `mizan_new_environment` | Older workspaces and separate environments of an account: list, switch, delete. |
+| `mizan_stop` | End the work: stops background commands and schedules, forgets variables and form answers, and asks the client to end the conversation. Files stay. |
 | `mizan_status` `mizan_audit_export` | What is allowed; the signed-in account's own log. |
 
 Tools that the policy does not allow are not offered. On `/account`, each user can switch off more of them.
@@ -103,6 +105,7 @@ The policy is `~/.mizan/config.json`. Change it with `mizan config edit` or, for
 | `shell.enabled`, `shell.allowCommands` | `["*"]` allows every command, `["git status"]` only commands that start like this. `shell.denyCommands` wins. |
 | `shell.sandbox` | `auto` uses bubblewrap where it works, `require` turns the shell off without it, `off` never uses it. |
 | `shell.container.enabled` | Run commands in Docker instead: only the workspace is visible, without network unless `shell.container.https` is on. |
+| `transfer.sources` | Folders outside `roots` from which `mizan_transfer_file` may copy, as full paths: `mizan policy set transfer.sources '["/home/you/Downloads"]'`. They are never changed. |
 | `network.enabled`, `network.allowDomains` | `["*"]` allows every public HTTPS host. |
 | `oauth.localAccounts`, `oauth.signup` | Accounts with a password. Sign-up is by `invite`, for the `first` visitor, `open` or `off`. |
 | `session.isolateWorkspaces` | `true` gives every account its own empty workspace, `false` lets all accounts work in `roots`. |

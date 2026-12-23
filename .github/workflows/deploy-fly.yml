@@ -12,6 +12,7 @@ on:
       - 'Dockerfile'
       - 'docker-entrypoint.sh'
       - 'fly.toml'
+      - '.github/workflows/deploy-fly.yml'
 
 permissions:
   contents: read
@@ -24,7 +25,7 @@ jobs:
     concurrency:
       group: fly-production-deploy
       cancel-in-progress: false
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - name: Require main branch for production deployment
         if: github.ref != 'refs/heads/main'
@@ -37,8 +38,29 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node.js
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      - name: Install flyctl
+        uses: superfly/flyctl-actions/setup-flyctl@bbcd1a56a152a17ba6a0f72011ea586b7364cbaa # pinned, verified upstream commit
+        with:
+          version: 0.5.40
+
+      - name: Check the Fly token and the admin password
+        id: access
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! secrets="$(flyctl secrets list --app mizan-ws 2>&1)"; then
+            echo "$secrets"
+            echo '::error::Fly refused the repository secret FLY_API_TOKEN: it is missing, expired or revoked. Create a new one with "fly tokens create deploy --app mizan-ws".'
+            exit 1
+          fi
+          if ! grep -Fq 'MIZAN_ADMIN_PASSWORD' <<< "$secrets"; then
+            echo '::error::The Fly secret MIZAN_ADMIN_PASSWORD is missing.'
+            exit 1
+          fi
+
+      - uses: ./.github/actions/setup
         with:
           node-version: 22
 
@@ -51,30 +73,15 @@ jobs:
           docker run --rm --entrypoint node mizan-fly-smoke src/cli.js check /config/config.json
           bash scripts/fly-volume-smoke.sh mizan-fly-smoke
 
-      - name: Install flyctl
-        uses: superfly/flyctl-actions/setup-flyctl@bbcd1a56a152a17ba6a0f72011ea586b7364cbaa # pinned, verified upstream commit
-        with:
-          version: 0.5.40
-
-      - name: Verify required Fly secret is present
-        shell: bash
-        run: |
-          set -euo pipefail
-          secrets="$(flyctl secrets list --app mizan-ws)"
-          if ! grep -Fq 'MIZAN_ADMIN_PASSWORD' <<< "$secrets"; then
-            echo '::error::Missing required Fly secret: MIZAN_ADMIN_PASSWORD'
-            exit 1
-          fi
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-
       - name: Deploy
         run: flyctl deploy --remote-only --config fly.toml
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
 
       - name: Capture Fly machine diagnostics
-        if: always()
+        if: always() && steps.access.outcome == 'success'
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         shell: bash
         run: |
           set +e
@@ -84,9 +91,6 @@ jobs:
           flyctl status --app mizan-ws
           echo '=== Recent Fly application logs ==='
           flyctl logs --app mizan-ws --no-tail
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-
 
   health:
     name: Verify production health

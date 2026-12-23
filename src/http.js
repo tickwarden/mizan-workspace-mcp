@@ -2,7 +2,6 @@ import {DurableMap} from './durable-map.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import crypto from 'node:crypto';
 import {promisify} from 'node:util';
 import {scrypt as scryptCb,timingSafeEqual} from 'node:crypto';
@@ -16,13 +15,13 @@ import {resolveCimdClient} from './oauth-cimd.js';
 import {WorkspaceStore} from './workspace-store.js';
 import {handleJsonRpc,PROTOCOL,SUPPORTED_PROTOCOLS} from './mcp.js';
 import {StateStore} from './state.js';
-import {LocalAccounts} from './accounts.js';
-import {atomicWrite} from './paths.js';
+import {ACCOUNT_ERRORS,LocalAccounts} from './accounts.js';
+import {atomicWrite,stateDirectory} from './paths.js';
 import {diffPolicy,loosening} from './policy-diff.js';
 import {createAccountWeb} from './account-web.js';
 import {createDeviceFlow,DEVICE_GRANT} from './device.js';
 const scrypt=promisify(scryptCb), random=n=>crypto.randomBytes(n).toString('base64url'), sha=s=>crypto.createHash('sha256').update(s).digest('hex');
-const stateDir=()=>process.env.MIZAN_STATE_DIR||path.join(os.homedir(),'.mizan');
+const stateDir=stateDirectory;
 const publicUrl=()=>{const raw=process.env.MIZAN_PUBLIC_URL;if(!raw)return null;const u=new URL(raw);if(!['https:','http:'].includes(u.protocol)||u.username||u.password||u.pathname!=='/'||u.search||u.hash)throw new Error('MIZAN_PUBLIC_URL must be a plain origin');return u;};
 const baseUrl=()=>publicUrl()?.origin;
 function json(res,status,obj,headers={}){const b=JSON.stringify(obj);res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff',...headers});res.end(b);}
@@ -53,7 +52,6 @@ const allowedRedirect=(uri,policy)=>{
  }catch{}return false;
 };
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const SIGN_IN_ERRORS={invalid_username:'The username needs 3 to 32 characters: a-z, 0-9, dot, dash or underscore.',password_needs_12_characters:'A new password needs at least 12 characters.',password_too_long:'The password is too long.',password_contains_username:'The password must not contain the username.',password_needs_two_character_kinds:'Mix letters with numbers or symbols in the password.',invalid_invite:'This invite code is wrong, used or expired.',username_taken:'This username is taken.',account_limit:'This server accepts no more accounts.'};
 function safeEqual(a,b){const x=Buffer.from(String(a)),y=Buffer.from(String(b));return x.length===y.length&&timingSafeEqual(x,y);}
 async function verifyPassword(candidate,configured){if(configured.startsWith('scrypt$')){const[,salt64,digest64]=configured.split('$');if(!salt64||!digest64)return false;const salt=Buffer.from(salt64,'base64url'),expected=Buffer.from(digest64,'base64url');if(salt.length<16||expected.length!==32)return false;const actual=await scrypt(candidate,salt,32,{N:32768,r:8,p:1,maxmem:64*1024*1024});return timingSafeEqual(actual,expected);}return safeEqual(candidate,configured);}
 function envFile(){return path.resolve(process.env.MIZAN_CONFIG||path.join(stateDir(),'config.json'));}
@@ -86,7 +84,9 @@ export async function startHttpServer(basePolicy,{host=basePolicy.admin.host,por
  const signInPage=(res,status,flow,record,{message='',user='',link='',headers={}}={})=>{const target=new URL(record.redirect),invites=basePolicy.oauth.signup!=='off';
   return html(res,status,`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Mizan sign in</title><style>:root{color-scheme:light dark}body{font:16px system-ui;max-width:380px;margin:10vh auto;padding:1rem}input,button{font:inherit;width:100%;box-sizing:border-box;padding:.6rem;margin:.3rem 0}.error{border:1px solid #d33;border-radius:8px;padding:.6rem}</style><h1>Sign in to Mizan</h1><p>You are granting a client that redirects to <strong>${esc(target.host)}</strong> access to your workspace.</p>${message?`<p class="error" role="alert">${esc(message)}</p>`:''}<form method="post" action="/oauth/local"><input type="hidden" name="flow" value="${esc(flow)}"><input name="user" placeholder="Username" value="${esc(user)}" autocomplete="username" required><input name="password" type="password" placeholder="Password" autocomplete="current-password" required>${invites?'<input name="invite" placeholder="Invite code (new accounts only)" autocomplete="off">':''}<button>Continue</button></form>${link}</html>`,{'content-security-policy':`default-src 'none'; style-src 'unsafe-inline'; form-action 'self' ${target.origin}; base-uri 'none'; frame-ancestors 'none'`,...headers});};
  // AI-written (Claude): end every grant and live engine of one account.
-  const revokeOwner=sub=>{for(const session of new Set(state.state.grants.filter(g=>g.sub===sub).map(g=>g.session))){state.revokeSession(session);for(const[id,s]of mcpSessions)if(s.grantSession===session){closeMcpStreams(id);mcpSessions.delete(id);}for(const[k,g]of engineGrants)if(g===session){engines.get(k)?.dispose();engines.delete(k);engineGrants.delete(k);shares.revokeOwner(k);inputs.revokeOwner(k);}}};
+  const endSession=session=>{state.revokeSession(session);for(const[id,s]of mcpSessions)if(s.grantSession===session){closeMcpStreams(id);mcpSessions.delete(id);}for(const[k,g]of engineGrants)if(g===session)endEngine(k);};
+  const endEngine=key=>{engines.get(key)?.dispose();engines.delete(key);engineGrants.delete(key);shares.revokeOwner(key);inputs.revokeOwner(key);};
+  const revokeOwner=sub=>{for(const session of new Set(state.state.grants.filter(g=>g.sub===sub).map(g=>g.session)))endSession(session);};
   const accountWeb=createAccountWeb({accounts,workspaceStore,policy:basePolicy,audit,enabled:Boolean(localEnabled),onRevoke:revokeOwner,clientIp});
   const device=createDeviceFlow({state,accounts,audit,enabled:Boolean(localEnabled),clientIp});
   const loopback=['127.0.0.1','::1','localhost'].includes(host);const configuredPublic=publicUrl();if(!loopback&&(!configuredPublic||configuredPublic.protocol!=='https:'))throw new Error('Non-loopback HTTP requires an HTTPS MIZAN_PUBLIC_URL and a trusted TLS proxy.');
@@ -99,7 +99,12 @@ export async function startHttpServer(basePolicy,{host=basePolicy.admin.host,por
  // background jobs and schedules, whichever process (admin, CLI, chat) made the change.
  const sweep=()=>{const versions=accounts.versions(),activeGrants=new Set(state.state.grants.filter(g=>(g.refreshExpires||g.expires)>Date.now()&&(g.accountVersion===undefined||(localEnabled&&versions.get(g.login)===g.accountVersion))).map(g=>g.session));
   for(const[id,s]of mcpSessions)if(s.expires<Date.now()||!activeGrants.has(s.grantSession)){closeMcpStreams(id);mcpSessions.delete(id);state.state.mcpSessions=state.state.mcpSessions.filter(x=>x.id!==id);}
-  for(const[key,gid]of engineGrants)if(!activeGrants.has(gid)){engines.get(key)?.dispose();engines.delete(key);engineGrants.delete(key);shares.revokeOwner(key);inputs.revokeOwner(key);}};
+  for(const[key,gid]of engineGrants)if(!activeGrants.has(gid))endEngine(key);};
+ const auditName=key=>`grant-${sha(key).slice(0,32)}.jsonl`;
+ // Every sign-in has a log of its own, and the main log repeats its entries. A week after the sign-in ended it can go.
+ const dropOldLogs=()=>{const dir=path.join(stateDir(),'audit'),used=new Set(state.state.grants.flatMap(g=>['shared','grant'].map(kind=>auditName(`${g.sub}:${g.session}:${kind}`))));let names=[];try{names=fs.readdirSync(dir);}catch{}
+  for(const name of names){const own=/^grant-[a-f0-9]{32}\.jsonl/.exec(name)?.[0];if(own&&!used.has(own))try{const file=path.join(dir,name);if(Date.now()-fs.statSync(file).mtimeMs>7*24*3600_000)fs.unlinkSync(file);}catch{}}};
+ dropOldLogs();const cleaner=setInterval(dropOldLogs,6*3600_000);cleaner.unref();
  const sweeper=setInterval(()=>{try{forget();sweep();}catch(e){console.error(`mizan: session sweep failed: ${e.message}`);}},30_000);sweeper.unref();
  const activeMcpStreams=()=>[...mcpStreams.values()].reduce((n,set)=>n+set.size,0);
  const server=http.createServer(async(req,res)=>{
@@ -115,8 +120,8 @@ export async function startHttpServer(basePolicy,{host=basePolicy.admin.host,por
   const requireSameOrigin=()=>{const o=req.headers.origin;if(o&&o!==adminOrigin&&o!==origin)throw new Error('origin_mismatch');};
   const getAdmin=()=>{const id=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('mizan_admin='))?.slice(12);const s=id&&adminSessions.get(id);if(!s||s.exp<Date.now()||!safeEqual(s.proof||'',adminProof(id)))throw new Error('admin_login_required');return s;};
   try{
-   if(u.pathname==='/'&&req.method==='GET')return html(res,200,`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mizan Workspace</title><style>:root{color-scheme:dark}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0a1220;color:#e7edf7;font:16px system-ui}main{width:min(680px,calc(100% - 40px));padding:36px 0}h1{font-size:clamp(2rem,7vw,3.5rem);margin:0}p{color:#a9b8cc;line-height:1.6}.panel{background:#131f32;border:1px solid #273851;border-radius:16px;padding:24px;margin:24px 0}a{display:inline-block;color:#48d1a0;margin:8px 18px 8px 0;text-decoration:none}a:hover{text-decoration:underline}code{color:#d7e5f7;overflow-wrap:anywhere}.muted{font-size:13px;color:#8294ad}</style><main><h1>Mizan Workspace</h1><p>Secure workspace and Model Context Protocol server.</p><section class="panel"><strong>Service</strong><p>This server is ready to connect. Choose a destination below.</p><a href="/lc">Connect an MCP client</a><a href="/account">Account</a>${adminPassword?'<a href="/admin/login">Operator sign in</a>':''}</section><p>MCP endpoint: <code>${origin||`http://127.0.0.1:${port}`}/mcp</code></p><p><a href="/healthz">Service health</a></p><p class="muted">Mizan Workspace MCP</p></main></html>`);
-   if(u.pathname==='/lc'&&req.method==='GET')return html(res,200,`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Mizan Local Connect</title><style>body{font:16px system-ui;background:#0b1422;color:#eaf0f8;max-width:680px;margin:12vh auto;padding:2rem}a{color:#58dfad}.box{background:#15243a;padding:1.2rem;border-radius:14px}code{word-break:break-all}</style><h1>Mizan · Local Connect</h1><p>Configure your client with the MCP URL below, or with your personal /lc/&lt;key&gt; URL from the operator. Both start an OAuth sign-in.</p><div class="box"><p><b>MCP endpoint</b><br><code>${origin||`http://127.0.0.1:${port}`}/mcp</code></p><p><b>OAuth metadata</b><br><a href="/.well-known/oauth-authorization-server">Authorization server discovery</a></p><p>Never paste access tokens into a URL or share a one-time authorization code.</p></div>`);
+   if(u.pathname==='/'&&req.method==='GET')return html(res,200,`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mizan Workspace</title><style>:root{color-scheme:dark}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0a1220;color:#e7edf7;font:16px system-ui}main{width:min(680px,calc(100% - 40px));padding:36px 0}h1{font-size:clamp(2rem,7vw,3.5rem);margin:0}p{color:#a9b8cc;line-height:1.6}.panel{background:#131f32;border:1px solid #273851;border-radius:16px;padding:24px;margin:24px 0}a{display:inline-block;color:#48d1a0;margin:8px 18px 8px 0;text-decoration:none}a:hover{text-decoration:underline}code{color:#d7e5f7;overflow-wrap:anywhere}.muted{font-size:13px;color:#8294ad}</style><main><h1>Mizan Workspace</h1><p>Secure workspace and Model Context Protocol server.</p><section class="panel"><strong>Service</strong><p>This server is ready to connect. Choose a destination below.</p><a href="/lc">Connect an MCP client</a><a href="/account">Account</a>${adminPassword?'<a href="/admin/login">Operator sign in</a>':''}</section><p>MCP endpoint: <code>${resourceBase}/mcp</code></p><p><a href="/healthz">Service health</a></p><p class="muted">Mizan Workspace MCP</p></main></html>`);
+   if(u.pathname==='/lc'&&req.method==='GET')return html(res,200,`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Mizan Local Connect</title><style>body{font:16px system-ui;background:#0b1422;color:#eaf0f8;max-width:680px;margin:12vh auto;padding:2rem}a{color:#58dfad}.box{background:#15243a;padding:1.2rem;border-radius:14px}code{word-break:break-all}</style><h1>Mizan · Local Connect</h1><p>Configure your client with the MCP URL below, or with your personal /lc/&lt;key&gt; URL from the operator. Both start an OAuth sign-in.</p><div class="box"><p><b>MCP endpoint</b><br><code>${resourceBase}/mcp</code></p><p><b>OAuth metadata</b><br><a href="/.well-known/oauth-authorization-server">Authorization server discovery</a></p><p>Never paste access tokens into a URL or share a one-time authorization code.</p></div>`);
    if(await accountWeb(req,res,u,{base:resourceBase,readForm:formBody}))return;
    if(u.pathname==='/device')return await device.verify(req,res,u,resourceBase,formBody);
    if(u.pathname==='/device_authorization'&&req.method==='POST')return device.authorize(req,res,await formBody(req),resourceBase);
@@ -152,7 +157,7 @@ session={sub:grant.sub,login:grant.login,grantSession:grant.session,protocol:neg
      const fallback=!basePolicy.session.isolateWorkspaces||lc?'shared':'grant',identity=session.sub,engineIdentity=`${session.sub}:${session.grantSession}:${fallback}`;
     // With isolateWorkspaces:false every signed-in account works directly in the configured folders.
     const isolated=basePolicy.session.isolateWorkspaces,workspace=isolated?workspaceStore.open(identity,session.sub):null,policy=isolated?{...basePolicy,roots:[workspace.root]}:basePolicy;
-    let engine=engines.get(engineIdentity);if(engine){engine.policy=policy;engine.session=sessionId||fallback;engine.refreshPreferences();}else{const perAudit=new AuditLog(path.join(stateDir(),'audit','grant-'+sha(engineIdentity).slice(0,32)+'.jsonl'),basePolicy.audit);const scopedAudit={write:event=>{perAudit.write(event);audit.write({...event,scope:sha(engineIdentity).slice(0,12)});},checkpoint:()=>perAudit.checkpoint(),export:()=>perAudit.export()};engine=new ToolEngine(policy,scopedAudit,{owner:session.sub,session:sessionId||fallback,shareOwner:engineIdentity,shares,shareBaseUrl:resourceBase,inputs,inputOwner:engineIdentity,inputBaseUrl:resourceBase,workspaceStore:isolated?workspaceStore:null,workspaceIdentity:identity,workspaceId:workspace?.id??null});engines.set(engineIdentity,engine);engineGrants.set(engineIdentity,session.grantSession);}
+    let engine=engines.get(engineIdentity);if(engine){engine.policy=policy;engine.session=sessionId||fallback;engine.refreshPreferences();}else{const perAudit=new AuditLog(path.join(stateDir(),'audit',auditName(engineIdentity)),basePolicy.audit);const scopedAudit={write:event=>{perAudit.write(event);audit.write({...event,scope:sha(engineIdentity).slice(0,12)});},checkpoint:()=>perAudit.checkpoint(),export:limit=>perAudit.export(limit)};engine=new ToolEngine(policy,scopedAudit,{owner:session.sub,session:sessionId||fallback,shareOwner:engineIdentity,shares,shareBaseUrl:resourceBase,inputs,inputOwner:engineIdentity,inputBaseUrl:resourceBase,workspaceStore:isolated?workspaceStore:null,workspaceIdentity:identity,workspaceId:workspace?.id??null});engines.set(engineIdentity,engine);engineGrants.set(engineIdentity,session.grantSession);}
     const result=await handleJsonRpc(engine,body);if(result===null){res.writeHead(202);return res.end();}const responseHeaders={'mcp-protocol-version':session.protocol||negotiated};if(sessionId)responseHeaders['mcp-session-id']=sessionId;return json(res,200,result,responseHeaders);
    }
    if(u.pathname==='/oauth/authorize'){
@@ -186,7 +191,7 @@ session={sub:grant.sub,login:grant.login,grantSession:grant.session,protocol:neg
     if(over(localAttempts,clientIp(req),30,600_000))return again(429,'Too many attempts. Wait ten minutes.');
     if(record.owner&&(user!==record.owner||invite))return again(401,wrong);
     if(invite&&basePolicy.oauth.signup==='off')return again(403,'This server does not accept new accounts.');
-    if(invite){try{await accounts.create(user,password,{invite});audit.write({type:'local_account_created'});}catch(e){if(!SIGN_IN_ERRORS[e.message])throw e;return again(400,SIGN_IN_ERRORS[e.message]);}}
+    if(invite){try{await accounts.create(user,password,{invite});audit.write({type:'local_account_created'});}catch(e){if(!ACCOUNT_ERRORS[e.message])throw e;return again(400,ACCOUNT_ERRORS[e.message]);}}
     else if(!await accounts.verify(user,password))return again(401,wrong);
     if(!oauthFlows.delete(flow))return json(res,400,{error:'invalid_oauth_state'});
     const accountVersion=accounts.version(user);if(!accountVersion)return json(res,401,{error:'account_removed'});
@@ -214,17 +219,21 @@ session={sub:grant.sub,login:grant.login,grantSession:grant.session,protocol:neg
      const access=random(32),refresh=random(48);g.accessHash=sha(access);g.refreshHash=sha(refresh);g.codeHash=undefined;g.expires=Date.now()+3600_000;g.refreshExpires=Date.now()+30*24*60*60*1000;g.created=Date.now();state.save();return json(res,200,{access_token:access,token_type:'Bearer',expires_in:3600,refresh_token:refresh,scope:'mcp'});
     }
     if(b.get('grant_type')==='refresh_token'){
-     const old=b.get('refresh_token'),g=state.refresh(old);if(!g||g.clientId!==b.get('client_id')||!live(g)||(g.accountVersion===undefined&&g.sub!==`github:${String(g.login).toLowerCase()}`))return json(res,400,{error:'invalid_grant'});const access=random(32),refresh=random(48);state.rotate(old,{access,refresh});return json(res,200,{access_token:access,token_type:'Bearer',expires_in:3600,refresh_token:refresh,scope:'mcp'});
+     const old=b.get('refresh_token')||'',g=state.refresh(old),replaced=g?null:state.replaced(old);
+     // Two copies of one token are in use, and the thief may hold the current one: both have to sign in again. Within a
+     // minute it is more likely the client itself, which sent the same request twice.
+     if(replaced&&replaced.clientId===b.get('client_id')&&Date.now()-replaced.replacedAt>60_000){endSession(replaced.session);audit.write({type:'oauth_refresh_reused'});}
+     if(!g||g.clientId!==b.get('client_id')||!live(g)||(g.accountVersion===undefined&&g.sub!==`github:${String(g.login).toLowerCase()}`))return json(res,400,{error:'invalid_grant'});const access=random(32),refresh=random(48);state.rotate(g,{access,refresh});return json(res,200,{access_token:access,token_type:'Bearer',expires_in:3600,refresh_token:refresh,scope:'mcp'});
     }
     return json(res,400,{error:'unsupported_grant_type'});
    }
-   if(u.pathname==='/revoke'&&req.method==='POST'){const b=await formBody(req),token=b.get('token')||'',clientId=b.get('client_id');const fingerprint=sha(token),grant=state.state.grants.find(g=>(g.accessHash===fingerprint||g.refreshHash===fingerprint)&&g.clientId===clientId);if(grant){state.revokeSession(grant.session);for(const[id,s]of mcpSessions)if(s.grantSession===grant.session){closeMcpStreams(id);mcpSessions.delete(id);}for(const[k,g]of engineGrants)if(g===grant.session){engines.get(k)?.dispose();engines.delete(k);engineGrants.delete(k);shares.revokeOwner(k);inputs.revokeOwner(k);}}return json(res,200,{});}
-   if(['/.well-known/oauth-authorization-server','/.well-known/oauth-authorization-server/mcp','/.well-known/openid-configuration'].includes(u.pathname))return json(res,200,{issuer:origin||`http://127.0.0.1:${port}`,authorization_endpoint:`${origin||`http://127.0.0.1:${port}`}/oauth/authorize`,token_endpoint:`${origin||`http://127.0.0.1:${port}`}/token`,revocation_endpoint:`${origin||`http://127.0.0.1:${port}`}/revoke`,registration_endpoint:`${origin||`http://127.0.0.1:${port}`}/register`,response_types_supported:['code'],grant_types_supported:['authorization_code','refresh_token',...(localEnabled?[DEVICE_GRANT]:[])],...(localEnabled?{device_authorization_endpoint:`${origin||`http://127.0.0.1:${port}`}/device_authorization`}:{}),code_challenge_methods_supported:['S256'],token_endpoint_auth_methods_supported:['none'],client_id_metadata_document_supported:true,scopes_supported:['mcp','offline_access']});
+   if(u.pathname==='/revoke'&&req.method==='POST'){const b=await formBody(req),token=b.get('token')||'',clientId=b.get('client_id');const fingerprint=sha(token),grant=state.state.grants.find(g=>(g.accessHash===fingerprint||g.refreshHash===fingerprint)&&g.clientId===clientId);if(grant)endSession(grant.session);return json(res,200,{});}
+   if(['/.well-known/oauth-authorization-server','/.well-known/oauth-authorization-server/mcp','/.well-known/openid-configuration'].includes(u.pathname))return json(res,200,{issuer:resourceBase,authorization_endpoint:`${resourceBase}/oauth/authorize`,token_endpoint:`${resourceBase}/token`,revocation_endpoint:`${resourceBase}/revoke`,registration_endpoint:`${resourceBase}/register`,response_types_supported:['code'],grant_types_supported:['authorization_code','refresh_token',...(localEnabled?[DEVICE_GRANT]:[])],...(localEnabled?{device_authorization_endpoint:`${resourceBase}/device_authorization`}:{}),code_challenge_methods_supported:['S256'],token_endpoint_auth_methods_supported:['none'],client_id_metadata_document_supported:true,scopes_supported:['mcp','offline_access']});
    // AI-written (Claude): clients probe the root document and the path-suffixed one (RFC 9728).
    if(u.pathname==='/.well-known/oauth-protected-resource'||u.pathname.startsWith('/.well-known/oauth-protected-resource/')){
-    const suffix=u.pathname.slice('/.well-known/oauth-protected-resource'.length)||'/mcp',own=LC_PATH.exec(suffix),base=origin||`http://127.0.0.1:${port}`;
+    const suffix=u.pathname.slice('/.well-known/oauth-protected-resource'.length)||'/mcp',own=LC_PATH.exec(suffix);
     if(suffix!=='/mcp'&&!(own&&localEnabled&&accounts.userForConnector(own[1])))return json(res,404,{error:'not_found'});
-    return json(res,200,{resource:base+suffix,authorization_servers:[base],bearer_methods_supported:['header']});
+    return json(res,200,{resource:resourceBase+suffix,authorization_servers:[resourceBase],bearer_methods_supported:['header']});
    }
    if((u.pathname==='/admin'||u.pathname.startsWith('/admin/'))&&!adminPassword)return html(res,404,'<!doctype html><title>Mizan</title><p>The operator console is off. Set MIZAN_ADMIN_PASSWORD and restart to use it.</p>');
    if(u.pathname==='/admin/login'&&req.method==='GET')return html(res,200,`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Mizan Admin · Sign in</title><style>body{font:16px system-ui;background:#101827;color:#e7edf7;max-width:480px;margin:12vh auto;padding:2rem}input,button{font:inherit;padding:.7rem;margin:.4rem 0;width:100%;box-sizing:border-box}button{background:#48d1a0;border:0;font-weight:700}small{color:#abc}</style><h1>Mizan Admin</h1><p>Local operator console. Do not expose without TLS and an upstream access gate.</p><form method="post"><label>Password<br><input name="password" type="password" autocomplete="current-password" required></label><button>Sign in</button></form>`);
@@ -250,11 +259,11 @@ session={sub:grant.sub,login:grant.login,grantSession:grant.session,protocol:neg
      fs.mkdirSync(path.dirname(file.target),{recursive:true,mode:0o700});if(file.data)atomicWrite(`${file.target}.bak-${Date.now()}`,file.data,{overwrite:false});
      const text=JSON.stringify(raw,null,2)+'\n';atomicWrite(file.target,Buffer.from(text),{overwrite:!!file.data});audit.write({type:'admin_policy_saved',changed_keys:Object.keys(raw),loosened:checked.loosens.length});return json(res,200,{ok:true,restart_required:true,version:sha(text),lint:lintPolicy(checked.next)});
     }
-    if(u.pathname==='/admin/api/audit'&&req.method==='GET'){const file=basePolicy.audit.file||path.join(stateDir(),'audit.jsonl');let text='';try{text=fs.readFileSync(file,'utf8');}catch{}return json(res,200,{file,lines:text.split('\n').filter(Boolean).slice(-300)});}
+    if(u.pathname==='/admin/api/audit'&&req.method==='GET')return json(res,200,{file:audit.file,lines:audit.tail(300)});
     if(u.pathname==='/admin/api/grants'&&req.method==='GET')return json(res,200,{grants:state.state.grants.filter(g=>(g.refreshExpires||g.expires)>Date.now()).map(g=>({login:g.login,session:g.session,created:new Date(g.created).toISOString(),expires:new Date(g.expires).toISOString()}))});
-    if(u.pathname==='/admin/api/grants'&&req.method==='DELETE'){const body=await readJson(req,10_000);if(typeof body.session!=='string')return json(res,400,{error:'session_required'});state.revokeSession(body.session);for(const[id,s]of mcpSessions)if(s.grantSession===body.session){closeMcpStreams(id);mcpSessions.delete(id);}for(const[k,g]of engineGrants)if(g===body.session){engines.get(k)?.dispose();engines.delete(k);engineGrants.delete(k);shares.revokeOwner(k);inputs.revokeOwner(k);}audit.write({type:'admin_grant_revoked',session_hash:sha(body.session).slice(0,12)});return json(res,200,{ok:true});}
+    if(u.pathname==='/admin/api/grants'&&req.method==='DELETE'){const body=await readJson(req,10_000);if(typeof body.session!=='string')return json(res,400,{error:'session_required'});endSession(body.session);audit.write({type:'admin_grant_revoked',session_hash:sha(body.session).slice(0,12)});return json(res,200,{ok:true});}
     // AI-written (Claude): local account management in the operator console.
-    if(u.pathname==='/admin/api/accounts'&&req.method==='GET'){const base=origin||`http://127.0.0.1:${port}`;return json(res,200,{enabled:Boolean(localEnabled),accounts:accounts.list().map(a=>({...a,url:`${base}/lc/${accounts.connector(a.user)}`}))});}
+    if(u.pathname==='/admin/api/accounts'&&req.method==='GET'){return json(res,200,{enabled:Boolean(localEnabled),accounts:accounts.list().map(a=>({...a,url:`${resourceBase}/lc/${accounts.connector(a.user)}`}))});}
     if(u.pathname==='/admin/api/accounts'&&req.method==='POST'){
      const body=await readJson(req,10_000);
      if(!localEnabled)return json(res,409,{error:'local_accounts_disabled'});
@@ -275,7 +284,7 @@ session={sub:grant.sub,login:grant.login,grantSession:grant.session,protocol:neg
   }catch(e){if(e.message==='admin_login_required')return res.writeHead(303,{location:'/admin/login'}),res.end();if(e.message==='origin_mismatch')return json(res,403,{error:'origin_mismatch'});if(e instanceof HttpError)return json(res,e.status,{error:e.message},{connection:'close'});console.error(`mizan: ${req.method} ${u.pathname} failed: ${e.stack||e.message}`);if(res.headersSent)return res.end();return json(res,500,{error:'internal_error'});}
  });
  server.headersTimeout=10_000;server.requestTimeout=30_000;server.maxHeadersCount=100;
- server.on('close',()=>{clearInterval(sweeper);for(const engine of engines.values())engine.dispose();});
+ server.on('close',()=>{clearInterval(sweeper);clearInterval(cleaner);for(const engine of engines.values())engine.dispose();});
  server.listen(port,host);
  // Startup summary: an empty or misplaced state directory is otherwise invisible, because /healthz still passes.
  const summary=()=>{const now=Date.now();return{stateDir:stateDir(),accounts:accounts.list().length,grants:state.state.grants.filter(g=>(g.refreshExpires||g.expires)>now).length};};

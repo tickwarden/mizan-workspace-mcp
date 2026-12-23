@@ -2,11 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {toolDefinitions} from './tools.js';
+import {realTarget,stateDirectory,within} from './paths.js';
 
-const ROOT_KEYS = new Set(['profile','roots','fs','shell','network','audit','oauth','admin','session','tools','guard']);
+const ROOT_KEYS = new Set(['profile','roots','fs','shell','network','audit','oauth','admin','session','tools','transfer','guard']);
 // Settings and tools of removed features. Policies that still name them keep working; `mizan check` reports them.
-const RETIRED_KEYS = ['domains','transfer','oauth.operators'];
-const RETIRED_TOOLS = new Set(['mizan_add_domain','mizan_list_domain','mizan_get_domain','mizan_edit_domain','mizan_remove_domain','mizan_operator','mizan_transfer_file','mizan_stop','mizan_list_all_tools','mizan_manage_tool']);
+const RETIRED_KEYS = ['domains','oauth.operators'];
+const RETIRED_TOOLS = new Set(['mizan_add_domain','mizan_list_domain','mizan_get_domain','mizan_edit_domain','mizan_remove_domain','mizan_operator','mizan_list_all_tools','mizan_manage_tool']);
 function withoutRetired(raw) {
   const copy={...raw},found=[];
   for (const key of RETIRED_KEYS) { const [section,field]=key.split('.'); if (!field ? Object.hasOwn(copy,section) : copy[section] && typeof copy[section]==='object' && Object.hasOwn(copy[section],field)) { found.push(key); if (field) { copy[section]={...copy[section]}; delete copy[section][field]; } else delete copy[section]; } }
@@ -26,6 +27,7 @@ const ALLOWED = {
   admin: new Set(['host','port','lockPolicy','tunnel']),
   session: new Set(['isolateWorkspaces','ttlSeconds']),
   tools: new Set(['disabled','limits','perMinute']),
+  transfer: new Set(['sources']),
   guard: new Set(['mode'])
 };
 export const DEFAULTS = Object.freeze({
@@ -36,7 +38,6 @@ export const DEFAULTS = Object.freeze({
 const object = (x, n) => { if (!x || typeof x !== 'object' || Array.isArray(x)) throw new Error(`${n} must be an object`); };
 const stringArray = (x, n) => { if (!Array.isArray(x) || x.some(v => typeof v !== 'string' || !v.trim())) throw new Error(`${n} must be a string array`); };
 const int = (x, n, min=1) => { if (!Number.isSafeInteger(x) || x < min) throw new Error(`${n} must be an integer >= ${min}`); };
-const within = (a,b) => { const r=path.relative(a,b); return r === '' || (r !== '..' && !r.startsWith(`..${path.sep}`) && !path.isAbsolute(r)); };
 
 export function validatePolicy(raw, {cwd=process.cwd()}={}) {
   object(raw,'policy');
@@ -47,7 +48,8 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
   if(!roots.length)throw new Error('at least one workspace root is required');
   const canonical=roots.map(x=>fs.realpathSync(path.resolve(x)));
   if(canonical.some(root=>!fs.statSync(root).isDirectory()))throw new Error('workspace roots must be directories');
-  if (canonical.some(r=>r===path.parse(r).root || r===os.homedir())) throw new Error('root cannot be a filesystem root or home directory: run mizan inside a project folder, or choose one with "mizan init --root DIR"');
+  const home=realTarget(os.homedir());
+  if (canonical.some(r=>within(r,home))) throw new Error('root cannot be a filesystem root or home directory, or contain the home directory: run mizan inside a project folder, or choose one with "mizan init --root DIR"');
   if (new Set(canonical).size!==canonical.length) throw new Error('roots must be unique');
   for (const [section,keys] of Object.entries(ALLOWED)) if (raw[section]!==undefined) {
     object(raw[section],section); for (const k of Object.keys(raw[section])) if (!keys.has(k)) throw new Error(`unknown ${section} key: ${k}`);
@@ -62,12 +64,22 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
     admin:{host:'127.0.0.1',port:8787,lockPolicy:false,tunnel:false,...(raw.admin??{})},
     session:{isolateWorkspaces:DEFAULTS.sessionIsolation,ttlSeconds:43200,...(raw.session??{})},
     tools:{disabled:[],limits:{},perMinute:{},...(raw.tools??{})},
+    transfer:{sources:[],...(raw.transfer??{})},
     guard:{mode:'off',...(raw.guard??{})}
   };
   for (const [k,v] of Object.entries({maxReadBytes:p.fs.maxReadBytes,maxWriteBytes:p.fs.maxWriteBytes,maxEntries:p.fs.maxEntries,'shell.timeoutMs':p.shell.timeoutMs,'shell.maxOutputBytes':p.shell.maxOutputBytes,'shell.maxConcurrent':p.shell.maxConcurrent,'admin.port':p.admin.port,'session.ttlSeconds':p.session.ttlSeconds,'audit.maxBytes':p.audit.maxBytes,'network.maxBytes':p.network.maxBytes,'network.timeoutMs':p.network.timeoutMs})) int(v,k);
   if(p.session.ttlSeconds>7*24*60*60||p.fs.maxReadBytes>64*1024*1024||p.fs.maxWriteBytes>16*1024*1024||p.fs.maxEntries>100_000||p.shell.timeoutMs>120_000||p.shell.maxConcurrent>8||p.shell.maxOutputBytes>16*1024*1024||p.network.maxBytes>16*1024*1024||p.network.timeoutMs>60_000)throw new Error('configured resource budget exceeds hard ceiling');
   if(!['off','suspect','external'].includes(p.guard.mode))throw new Error('guard.mode must be off, suspect, or external');
   if(!['auto','require','off'].includes(p.shell.sandbox))throw new Error('shell.sandbox must be auto, require, or off');
+  stringArray(p.transfer.sources,'transfer.sources');
+  p.transfer.sources=p.transfer.sources.map(source=>{
+    if(!path.isAbsolute(source))throw new Error('transfer.sources needs absolute paths');
+    const st=fs.lstatSync(source,{throwIfNoEntry:false});if(!st?.isDirectory())throw new Error(`transfer.sources: ${source} is not an existing folder`);
+    const real=fs.realpathSync(source);if(within(real,home))throw new Error('transfer.sources cannot name a filesystem root, the home directory or a folder that contains it');
+    if(canonical.some(root=>within(root,real)||within(real,root)))throw new Error('transfer.sources must not overlap a workspace root');
+    return real;
+  });
+  if(new Set(p.transfer.sources).size!==p.transfer.sources.length)throw new Error('transfer.sources must be unique');
   for (const k of ['denyRead','denyWrite','sensitiveGlobs']) stringArray(p.fs[k],`fs.${k}`);
   {const c=p.shell.container;if(raw.shell?.container!==undefined)object(raw.shell.container,'shell.container');
    for(const k of Object.keys(c))if(!['enabled','https','image','memoryMb','cpus','pidsLimit'].includes(k))throw new Error(`unknown shell.container key: ${k}`);
@@ -104,17 +116,24 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
   Object.defineProperty(p,'retired',{value:retired});
   return p;
 }
+/** Inside a workspace, the file tools could read the password hashes and access tokens of every account. */
+function outsideState(p) {
+  const state=realTarget(stateDirectory());
+  for (const root of p.roots) if (within(root,state)) throw new Error(`the workspace root ${root} contains Mizan's own state folder ${state}: choose a folder below it, or set MIZAN_STATE_DIR to another place`);
+  for (const source of p.transfer.sources) if (within(source,state)) throw new Error(`transfer.sources: ${source} contains Mizan's own state folder ${state}`);
+  return p;
+}
 export function loadPolicy(file=process.env.MIZAN_CONFIG) {
-  if (!file) return validatePolicy({roots:(process.env.MIZAN_ROOTS||process.cwd()).split(path.delimiter)});
+  if (!file) return outsideState(validatePolicy({roots:(process.env.MIZAN_ROOTS||process.cwd()).split(path.delimiter)}));
   const absolute=path.resolve(file);let fd;
-  try{fd=fs.openSync(absolute,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));const st=fs.fstatSync(fd);if(!st.isFile()||st.nlink!==1||st.size>1_048_576)throw new Error('policy file must be a bounded regular single-link file');const chunks=[],block=Buffer.alloc(65_536);let total=0,n;while((n=fs.readSync(fd,block,0,block.length,null))>0){total+=n;if(total>1_048_576)throw new Error('policy_file_too_large');chunks.push(Buffer.from(block.subarray(0,n)));}const bytes=Buffer.concat(chunks),raw=bytes.toString('utf8');if(!Buffer.from(raw,'utf8').equals(bytes))throw new Error('policy_file_must_be_utf8');const p=validatePolicy(JSON.parse(raw));if(p.roots.some(root=>within(root,absolute)))throw new Error('policy file must be outside workspace roots');p.configFile=absolute;return p;}finally{if(fd!==undefined)fs.closeSync(fd);}
+  try{fd=fs.openSync(absolute,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));const st=fs.fstatSync(fd);if(!st.isFile()||st.nlink!==1||st.size>1_048_576)throw new Error('policy file must be a bounded regular single-link file');const chunks=[],block=Buffer.alloc(65_536);let total=0,n;while((n=fs.readSync(fd,block,0,block.length,null))>0){total+=n;if(total>1_048_576)throw new Error('policy_file_too_large');chunks.push(Buffer.from(block.subarray(0,n)));}const bytes=Buffer.concat(chunks),raw=bytes.toString('utf8');if(!Buffer.from(raw,'utf8').equals(bytes))throw new Error('policy_file_must_be_utf8');const p=validatePolicy(JSON.parse(raw));if(p.roots.some(root=>within(root,absolute)))throw new Error('policy file must be outside workspace roots');p.configFile=absolute;return outsideState(p);}finally{if(fd!==undefined)fs.closeSync(fd);}
 }
 export function lintPolicy(p) {
   const a=[];
   for (const key of p.retired ?? []) a.push({level:'info',code:'retired-setting',message:`${key} belongs to a removed feature and is ignored.`});
   if (p.profile==='open') a.push({level:'warning',code:'open-profile',message:'Open mode is not a sandbox; use only for a trusted single-user environment.'});
-  if (p.shell.enabled&&!p.shell.allowCommands.length) a.push({level:'warning',code:'shell-no-allowlist',message:'Shell is enabled without a command allowlist; project scripts may execute.'});
-  if (p.network.enabled&&!p.network.allowDomains.length) a.push({level:'warning',code:'network-no-allowlist',message:'Network is enabled without an allowlist.'});
+  if (p.shell.enabled&&!p.shell.allowCommands.length) a.push({level:'warning',code:'shell-allows-nothing',message:'Shell is enabled but shell.allowCommands is empty, so every command is refused. ["*"] allows all.'});
+  if (p.network.enabled&&!p.network.allowDomains.length) a.push({level:'warning',code:'network-allows-nothing',message:'Network is enabled but network.allowDomains is empty, so every address is refused. ["*"] allows all.'});
   if (!['127.0.0.1','::1','localhost'].includes(p.admin.host)) a.push({level:'warning',code:'admin-public-bind',message:'Admin UI is not loopback-bound; require TLS and upstream authentication.'});
   return a;
 }

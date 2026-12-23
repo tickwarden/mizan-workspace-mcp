@@ -12,6 +12,13 @@ The pinned DNS lookup fix and its test were also written by Claude.
 
 MIT License, Copyright (c) 2026 hardtools contributors. Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+## Programs used at runtime
+
+They are separate programs, not part of the npm package.
+
+- [bubblewrap](https://github.com/containers/bubblewrap), LGPL-2.0-or-later: the shell sandbox.
+- [cloudflared](https://github.com/cloudflare/cloudflared), Apache-2.0: the public address of `serve --http`. Downloaded once if it is not installed.
+
 ## AI commit log
 
 - 2026-12-22 · Claude (Anthropic) · `fix(oauth): repair Claude/ChatGPT connections; add /lc/<key>` · written by AI
@@ -27,3 +34,4 @@ MIT License, Copyright (c) 2026 hardtools contributors. Permission is hereby gra
 - Claude (AI): .dockerignore fix for the Fly.io build
 - Claude (Anthropic): `feat: custom domain tools` (written by AI)
 - Claude (Anthropic): domain tools documentation (written by AI)
+- 2026-12-23 · an AI agent on Arena.ai · 0.7.1, 0.8.0 and 0.9.0 · written by AI

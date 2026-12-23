@@ -14,7 +14,10 @@ test('Fly production policy keeps every workspace tool usable and registration i
   t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
 
   const raw = JSON.parse(fs.readFileSync(configFile, 'utf8'));
-  const policy = validatePolicy({ ...raw, roots: [workspace] });
+  const uploads = path.join(workspace, '..', `${path.basename(workspace)}-uploads`);
+  fs.mkdirSync(uploads);
+  t.after(() => fs.rmSync(uploads, { recursive: true, force: true }));
+  const policy = validatePolicy({ ...raw, roots: [workspace], transfer: { sources: [uploads] } });
 
   assert.equal(policy.profile, 'open');
   assert.equal(policy.fs.allowWrite, true);
@@ -38,5 +41,8 @@ test('active Fly image includes the default policy at the configured path', () =
   assert.match(flyToml, /MIZAN_CONFIG\s*=\s*"\/config\/config\.json"/);
   // Existing accounts and files are in this folder of the volume; another path starts an empty server.
   assert.match(flyToml, /MIZAN_STATE_DIR\s*=\s*"\/state\/state"/);
+  // The server does not start when this folder is missing.
+  const [uploads] = JSON.parse(fs.readFileSync(configFile, 'utf8')).transfer.sources;
+  for (const text of [dockerfile, fs.readFileSync(path.join(root, 'docker-entrypoint.sh'), 'utf8')]) assert.ok(text.includes(`mkdir -p ${uploads} `));
   assert.match(flyToml, /MIZAN_CLIENT_IP_HEADER\s*=\s*"fly-client-ip"/);
 });

@@ -21,6 +21,16 @@ fly deploy --remote-only --config fly.toml
 
 **Without a payment card, Fly stops every machine after five minutes**, whatever `fly.toml` says. The next request starts it again within seconds. Files, accounts and sign-ins survive; background jobs, schedules and open forms do not.
 
+## Copying files to the server
+
+`mizan_transfer_file` can copy from `/state/uploads` on the volume. Every account can read that folder. To put a file there:
+
+```sh
+fly ssh sftp put report.pdf /state/uploads/report.pdf --app YOUR-APP
+```
+
+One file can have up to 512 KB; `fs.maxWriteBytes` in `config.json` changes that, up to 16 MB.
+
 ## The included policy
 
 - Files, all commands and all public HTTPS hosts are allowed for every account. Registration needs an invite.

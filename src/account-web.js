@@ -2,6 +2,7 @@
 import {DurableMap} from './durable-map.js';
 import crypto from 'node:crypto';
 import {toolDefinitions} from './tools.js';
+import {ACCOUNT_ERRORS} from './accounts.js';
 import {loadToolPreferences,saveToolPreferences} from './preferences.js';
 
 const COOKIE='mizan_acct',TTL=8*3600_000,ALWAYS_ON=new Set(['mizan_status']);
@@ -34,7 +35,7 @@ export function createAccountWeb({accounts,workspaceStore,policy,audit,enabled,o
   const{user,csrf}=session,owner=`local:${user}`,known=toolDefinitions().map(x=>x.name),off=loadToolPreferences(owner,known),blocked=new Set(policy.tools.disabled);
   const form=(action,inner,label)=>`<form method="post" action="/account/${action}"><input type="hidden" name="csrf" value="${csrf}">${inner}<button>${label}</button></form>`;
   const tools=known.map(name=>`<li><code>${name}</code>${ALWAYS_ON.has(name)?'<span>always on</span>':blocked.has(name)?'<span>off by operator</span>':form('tool',`<input type="hidden" name="tool" value="${name}"><input type="hidden" name="enabled" value="${off.has(name)}">`,off.has(name)?'Enable':'Disable')}</li>`).join('');
-  const spaces=workspaceStore.list(owner,null).map(w=>`<li><code>${esc(w.workspace_id)}</code><span>${esc(w.label)} · ${esc(w.last_used_at)}</span></li>`).join('')||'<li>None yet.</li>';
+  const spaces=workspaceStore.list(owner,null,{stats:false}).map(w=>`<li><code>${esc(w.workspace_id)}</code><span>${esc(w.label)} · ${esc(w.last_used_at)}</span></li>`).join('')||'<li>None yet.</li>';
   page(res,200,`Account: ${user}`,`${notice?`<p><strong>${esc(notice)}</strong></p>`:''}
 <section><h2>Your MCP URL</h2><input readonly value="${esc(`${base}/lc/${accounts.connector(user)}`)}"><p>Add it to Claude or ChatGPT, then sign in with this account.</p>${form('rotate','','Replace URL')}</section>
 <section><h2>Tools</h2><ul>${tools}</ul></section>
@@ -60,7 +61,7 @@ export function createAccountWeb({accounts,workspaceStore,policy,audit,enabled,o
     if(signup==='off')return fail(403,'Registration is closed.');
     const code=(body.get('invite')||'').trim(),options={};
     if(signup==='invite')options.invite=code;else if(signup==='first'){if(code)options.invite=code;else options.onlyIfEmpty=true;}
-    try{await accounts.create(user,body.get('password')||'',options);audit.write({type:'local_account_created'});}catch(e){return fail(400,e.message);}
+    try{await accounts.create(user,body.get('password')||'',options);audit.write({type:'local_account_created'});}catch(e){if(!ACCOUNT_ERRORS[e.message])throw e;return fail(400,ACCOUNT_ERRORS[e.message]);}
    }
    signIn(res,user,secure);return true;
   }
@@ -80,7 +81,7 @@ export function createAccountWeb({accounts,workspaceStore,policy,audit,enabled,o
     if(body.get('confirm')!==s.user)return fail(400,'Confirmation did not match.');
     accounts.remove(s.user);onRevoke(owner);audit.write({type:'local_account_deleted'});redirect(res,'/account');return true;
    }else return fail(404,'Not found.');
-  }catch(e){return fail(400,e.message);}
+  }catch(e){if(!ACCOUNT_ERRORS[e.message])throw e;return fail(400,ACCOUNT_ERRORS[e.message]);}
   redirect(res,'/account');return true;
  };
 }

@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.9.0 — 2026-12-23
+
+Back after their removal in 0.8.0:
+
+- `mizan_transfer_file` copies files from the folders in `transfer.sources`. It now also takes paths relative to such a folder, and its copies can be undone. On the Fly server the folder is `/state/uploads`.
+- `mizan_stop` now also works on servers without accounts.
+
+Security:
+
+- With a narrow `shell.allowCommands`, session variables such as `GIT_EXTERNAL_DIFF` could start any program. They are refused.
+- A folder above the home folder, or one that contains Mizan's own state folder, was accepted as a workspace. The file tools could then read password hashes. Such a policy no longer loads.
+- Some search patterns, `.gitignore` lines and web pages could freeze the server for minutes.
+- A web server's broken redirect could crash Mizan.
+- One account could use up the open forms and shares of all accounts.
+- A copied refresh token that is used again ends the sign-in.
+
+Fixes:
+
+- Shell: a command with a very long argument, or a variable with a NUL character, blocked the shell until the restart. `HOME` in `shell.envAllow` had no effect. A program that left its process group could outlast the time limit.
+- Undo: a failed `mizan_edit` left entries behind, and two conversations of one account erased each other's.
+- Trash: one half-written line made every entry unreachable.
+- Environments: after 64 there was no way to make room. `mizan_workspace` can now delete one. `carry_files` keeps file modes and hidden files. Switching clears the variables, forms and background commands of the environment that was left.
+- Search: `.git` no longer counts towards `fs.maxEntries`, `!folder/` no longer brings back files that another rule ignores, and one bad `.gitignore` line no longer disables the others.
+- Schedules: a finished one can no longer be "cancelled", and old ones make room for new ones.
+- `mizan_ask` works without options. A password reset ends the lock after wrong passwords.
+- `mizan policy set` reaches nested settings such as `shell.container.memoryMb`. `mizan check` no longer calls an empty `allowCommands` "every command is allowed"; it allows none.
+- Checking a 60 MB audit log needs far less memory. Logs of ended sign-ins are deleted after a week; the main log keeps their entries.
+
 ## 0.8.0 — 2026-12-23
 
 One command to publish:

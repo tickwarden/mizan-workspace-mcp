@@ -4,7 +4,7 @@ set -eu
 # Fly volumes are mounted over the image directory and may be root-owned.
 # Prepare persistent paths before dropping privileges for the application.
 if [ "$(id -u)" -eq 0 ]; then
-  mkdir -p /state /workspace /config
+  mkdir -p /state/uploads /workspace /config
   chown -R node:node /state /workspace /config
   exec su-exec node "$0" "$@"
 fi

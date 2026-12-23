@@ -3,35 +3,71 @@ import {safeFetchRaw} from './net-safe.js';
 const MAX_SHEETS=8,MAX_SHEET_BYTES=256*1024,MAX_TOTAL_CSS_BYTES=512*1024;
 const count=(text,re)=>(text.match(re)||[]).length;
 
-function stylesheetLinks(html){
- const out=[];
- for(const match of html.matchAll(/<link\b[^>]*>/gi)){
-  const tag=match[0],rel=/\brel\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag),href=/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag);
-  const relation=(rel?.[1]??rel?.[2]??rel?.[3]??'').toLowerCase();
-  const value=href?.[1]??href?.[2]??href?.[3]??'';
-  if(relation.split(/\s+/).includes('stylesheet')&&value&&!/^data:/i.test(value))out.push({tag,href:value});
+/**
+ * Splits HTML into tags and the text between them, in one pass and with the rules browsers use for quotes and for the
+ * contents of script, style and similar elements. Regular expressions for `<tag ...>` need minutes on a page made of unclosed tags.
+ */
+const RAW_TEXT=new Set(['script','style','title','textarea','iframe','noembed','noframes','xmp']);
+function* tokens(html){
+ const space=c=>c===' '||c==='\n'||c==='\t'||c==='\r'||c==='\f';
+ let text=0,at=0;
+ while((at=html.indexOf('<',at))>=0){
+  const start=at;
+  if(html.startsWith('<!--',at)){const close=html.indexOf('-->',at+4);if(text<start)yield{type:'text',start:text,end:start};at=text=close<0?html.length:close+3;yield{type:'comment',start,end:at};continue;}
+  const closing=html[at+1]==='/';let i=at+(closing?2:1);
+  if(!/[a-z]/i.test(html[i]||'')){at++;continue;}
+  const named=i;while(i<html.length&&!space(html[i])&&html[i]!=='/'&&html[i]!=='>')i++;
+  const name=html.slice(named,i).toLowerCase(),attrs=[];let complete=false;
+  while(i<html.length){
+   const from=i;while(i<html.length&&(space(html[i])||html[i]==='/'))i++;
+   if(html[i]==='>'){i++;complete=true;break;}
+   const key=i++;while(i<html.length&&!space(html[i])&&html[i]!=='/'&&html[i]!=='>'&&html[i]!=='=')i++;
+   const attr={start:from,name:html.slice(key,i).toLowerCase(),value:''};let after=i;while(space(html[after]))after++;
+   if(html[after]==='='){
+    i=after+1;while(space(html[i]))i++;
+    const quote=html[i];
+    if(quote==='"'||quote==="'"){const close=html.indexOf(quote,i+1);if(close<0){i=html.length;break;}attr.value=html.slice(i+1,close);i=close+1;}
+    else{const value=i;while(i<html.length&&!space(html[i])&&html[i]!=='>')i++;attr.value=html.slice(value,i);}
+   }
+   attr.end=i;attrs.push(attr);
+  }
+  if(text<start)yield{type:'text',start:text,end:start};
+  if(!complete){yield{type:'broken',start,end:html.length};return;} // a tag that never ends
+  yield{type:'tag',start,end:i,name,closing,attrs};at=text=i;
+  if(!closing&&RAW_TEXT.has(name)){const end=new RegExp(`</${name}[\\s/>]`,'gi');end.lastIndex=i;const found=end.exec(html);at=found?found.index:html.length;if(at>text)yield{type:'raw',start:text,end:at};text=at;}
  }
- return out;
+ if(text<html.length)yield{type:'text',start:text,end:html.length};
 }
+const isStylesheet=token=>token.type==='tag'&&!token.closing&&token.name==='link'&&token.attrs.some(a=>a.name==='rel'&&a.value.toLowerCase().split(/\s+/).includes('stylesheet'));
+// Browsers decode character references and ignore control characters before they look at the scheme.
+const decode=value=>value.replace(/&#x([0-9a-f]{1,6});?/gi,(_,n)=>String.fromCodePoint(Math.min(parseInt(n,16),0x10ffff))).replace(/&#(\d{1,7});?/g,(_,n)=>String.fromCodePoint(Math.min(Number(n),0x10ffff))).replace(/&colon;/gi,':').replace(/&(?:tab|newline);/gi,'').replace(/&amp;/gi,'&');
+const scheme=value=>decode(value).replace(/[\x00-\x20]/g,'').toLowerCase();
+const scriptUrl=value=>/^(?:javascript|vbscript):/.test(scheme(value));
+const LINKS=new Set(['href','xlink:href','src','action','formaction']),LOADS=new Set(['src','srcset','poster','action','formaction','style','background','data']);
+const EMBEDS=new Set(['iframe','object','embed','applet','frame','frameset','base','svg','form']);
 
-function stripCss(html){
- return html.replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi,'').replace(/<link\b[^>]*>/gi,tag=>/\brel\s*=\s*(?:"[^"]*stylesheet[^"]*"|'[^']*stylesheet[^']*'|[^\s>]*stylesheet[^\s>]*)/i.test(tag)?'':tag);
+function transform(html,{css=false,scripts=false,sanitize=false}){
+ const kept=[],closings=new Map();let until=null;
+ for(const match of html.matchAll(/<\/([a-z]+)[\s/>]/gi))closings.set(match[1].toLowerCase(),match.index);
+ for(const token of tokens(html)){
+  const {type,name,closing,start,end}=token;
+  if(until){if(type==='tag'&&closing&&name===until)until=null;continue;}
+  if(type!=='tag'){if(!sanitize||type==='text'||type==='raw')kept.push(html.slice(start,end));continue;}
+  if(scripts&&name==='script'||css&&name==='style'||sanitize&&EMBEDS.has(name)){if(!closing&&(closings.get(name)>=end||RAW_TEXT.has(name)))until=name;continue;}
+  if(css&&isStylesheet(token))continue;
+  if(sanitize&&name==='meta'&&token.attrs.some(a=>a.name==='http-equiv'&&/^\s*refresh\s*$/i.test(a.value)))continue;
+  let out='',from=start;
+  for(const attr of token.attrs){
+   const bad=LINKS.has(attr.name)&&(scriptUrl(attr.value)||sanitize&&scheme(attr.value).startsWith('data:text/html'));
+   if(scripts&&attr.name.startsWith('on')||sanitize&&(LOADS.has(attr.name)||bad)){out+=html.slice(from,attr.start);from=attr.end;}
+   else if(scripts&&bad){out+=`${html.slice(from,attr.start)} ${attr.name}="#"`;from=attr.end;}
+  }
+  kept.push(out+html.slice(from,end));
+ }
+ return kept.join('');
 }
-
-function stripScripts(html){
- return html.replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,'').replace(/<script\b[^>]*\/?\s*>/gi,'').replace(/\s+on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,'').replace(/\b(href|src|action|formaction)\s*=\s*(["'])\s*(?:javascript|vbscript):[^"']*\2/gi,'$1=$2#$2');
-}
-
 /** Best-effort neutralization only; not a standards-compliant HTML sanitizer. */
-export function sanitizeFetchedHtml(html){
- let out=stripScripts(html);
- out=out.replace(/<(iframe|object|embed|applet|frame|frameset|base|svg)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,'').replace(/<(iframe|object|embed|applet|frame|frameset|base|svg)\b[^>]*\/?\s*>/gi,'');
- out=out.replace(/<form\b[^>]*>[\s\S]*?<\/form\s*>/gi,'').replace(/<form\b[^>]*\/?\s*>|<\/form\s*>/gi,'');
- out=out.replace(/<meta\b[^>]*http-equiv\s*=\s*(?:"refresh"|'refresh'|refresh)[^>]*>/gi,'');
- out=out.replace(/\s+(?:srcset|src|poster|action|formaction|style)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,'');
- out=out.replace(/\s+(?:href|xlink:href)\s*=\s*(?:\"\s*(?:javascript|vbscript|data\s*:\s*text\/html):[^\"]*\"|'\s*(?:javascript|vbscript|data\s*:\s*text\/html):[^']*'|(?:javascript|vbscript|data\s*:\s*text\/html):[^\s>]*)/gi,'');
- return stripCss(out);
-}
+export const sanitizeFetchedHtml=html=>transform(html,{css:true,scripts:true,sanitize:true});
 
 function injectionWarnings(html){
  const findings=[];
@@ -44,11 +80,12 @@ export async function fetchHtml(policy,args){
  if(!['keep','inline','strip'].includes(cssMode)||!['keep','strip'].includes(scriptMode))throw new Error('invalid_html_transform_mode');
  const doc=await safeFetchRaw(policy,args.url);
  if(!/^text\/html(?:\s*;|$)/i.test(doc.content_type)&&!/^application\/xhtml\+xml(?:\s*;|$)/i.test(doc.content_type))throw new Error('html_content_type_required');
- let html=doc.body;const notes=[],warnings=[];const sheets=stylesheetLinks(html);let inlined=0;
+ let html=doc.body;const notes=[],warnings=[];let inlined=0;
+ const sheets=[];for(const token of tokens(html))if(isStylesheet(token)){const href=decode(token.attrs.find(a=>a.name==='href')?.value??'').trim();if(href&&!/^data:/i.test(href))sheets.push({...token,href});}
  if(args.sanitize){html=sanitizeFetchedHtml(html);notes.push('sanitize=true applied best-effort active-content and external-resource removal; it is not a security boundary');}
- else if(cssMode==='strip'){html=stripCss(html);notes.push(`css=strip removed ${sheets.length} stylesheet links and inline style blocks`);}
+ else if(cssMode==='strip'){html=transform(html,{css:true});notes.push(`css=strip removed ${sheets.length} stylesheet links and inline style blocks`);}
  else if(cssMode==='inline'){
-  let total=0;
+  let total=0,from=0;const parts=[];
   for(const sheet of sheets.slice(0,MAX_SHEETS)){
    let url;try{url=new URL(sheet.href,doc.url).href;}catch{warnings.push(`stylesheet URL could not be resolved: ${sheet.href}`);continue;}
    if(total>=MAX_TOTAL_CSS_BYTES){warnings.push('inline CSS total budget reached');break;}
@@ -58,15 +95,16 @@ export async function fetchHtml(policy,args){
     const body=Buffer.from(result.body,'utf8');const chunk=body.subarray(0,Math.min(MAX_SHEET_BYTES,MAX_TOTAL_CSS_BYTES-total));total+=chunk.length;
     const css=chunk.toString('utf8').replace(/<\/style/gi,'<\\/style');
     const safeUrl=url.replace(/["<>]/g,'');
-    html=html.replace(sheet.tag,`<style data-mizan-inlined="${safeUrl}">${css}</style>`);inlined++;
+    parts.push(doc.body.slice(from,sheet.start),`<style data-mizan-inlined="${safeUrl}">${css}</style>`);from=sheet.end;inlined++;
    }catch(error){warnings.push(`stylesheet fetch blocked: ${String(error.message).slice(0,120)}`);}
   }
+  html=parts.join('')+doc.body.slice(from);
   if(sheets.length>MAX_SHEETS)warnings.push(`only the first ${MAX_SHEETS} stylesheets were considered`);
   notes.push(`css=inline inlined ${inlined}/${sheets.length} stylesheets`);
  }else notes.push(`css=keep retained ${sheets.length} stylesheet links`);
 
  const scriptCount=count(html,/<script\b/gi),handlerCount=count(html,/\son[a-z0-9_-]+\s*=/gi);
- if(scriptMode==='strip'&&!args.sanitize){html=stripScripts(html);notes.push(`scripts=strip removed ${scriptCount} script tags and inline event handlers`);}
+ if(scriptMode==='strip'&&!args.sanitize){html=transform(html,{scripts:true});notes.push(`scripts=strip removed ${scriptCount} script tags and inline event handlers`);}
  else if(scriptCount)warnings.push(`${scriptCount} script tag(s) remain; never open this response as a local HTML page`);
  if(handlerCount)warnings.push(`${handlerCount} inline event handler(s) remain`);
  const jsUrls=count(html,/\bjavascript\s*:/gi);if(jsUrls)warnings.push(`${jsUrls} javascript: URL(s) remain`);
