@@ -44,6 +44,36 @@ test('HTTP workspace persists across grants and MCP reconnects but stays isolate
  const reconnectedCurrent=JSON.parse(await call(aliceReconnected,11,'mizan_workspace',{action:'current'}));
  assert.equal(reconnectedCurrent.workspace_id,currentFirst.workspace_id);
 
+ // Runtime state must survive DELETE/reinitialize while the OAuth grant remains active.
+ const variable=JSON.parse(await call(aliceReconnected,12,'mizan_add_var',{name:'RECONNECT_VALUE',value:'kept'}));
+ assert.equal(variable.name,'RECONNECT_VALUE');
+ const input=JSON.parse(await call(aliceReconnected,13,'mizan_user_input',{title:'Reconnect input',kind:'string'}));
+ const ask=JSON.parse(await call(aliceReconnected,14,'mizan_ask',{action:'create',question:'Reconnect question?',options:['yes','no'],allow_custom:false}));
+ const share=JSON.parse(await call(aliceReconnected,15,'mizan_share',{action:'create',path:'persist.txt',ttl_minutes:5}));
+
+ const deleted=await fetch(`${base}/mcp`,{method:'DELETE',headers:{authorization:`Bearer ${aliceReconnected.token}`,'mcp-session-id':aliceReconnected.sid}});
+ assert.equal(deleted.status,204);
+ const aliceAfterDelete=await initialize(grants[1].token,16);
+ assert.notEqual(aliceAfterDelete.sid,aliceReconnected.sid);
+ assert.ok(JSON.parse(await call(aliceAfterDelete,17,'mizan_list_vars',{})).includes('RECONNECT_VALUE'));
+
+ const inputSubmitted=await fetch(input.url,{method:'POST',headers:{origin:base,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({field_value:'answer survived reconnect'})});
+ assert.equal(inputSubmitted.status,200);
+ const askSubmitted=await fetch(ask.url,{method:'POST',headers:{origin:base,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({selected:'yes'})});
+ assert.equal(askSubmitted.status,200);
+ const inputResult=JSON.parse(await call(aliceAfterDelete,18,'mizan_user_input',{action:'get',request_id:input.request_id}));
+ assert.equal(inputResult.status,'ready');
+ assert.equal(inputResult.value,'answer survived reconnect');
+ const askResult=JSON.parse(await call(aliceAfterDelete,19,'mizan_ask',{action:'get',request_id:ask.request_id}));
+ assert.equal(askResult.status,'ready');
+ assert.deepEqual(askResult.selected,['yes']);
+
+ const shares=JSON.parse(await call(aliceAfterDelete,20,'mizan_share',{action:'list'}));
+ assert.ok(shares.shares.some(item=>item.id===share.id));
+ const downloaded=await fetch(share.url);
+ assert.equal(downloaded.status,200);
+ assert.equal(await downloaded.text(),'same account, same workspace');
+
  // A different authenticated subject gets a separate, empty workspace.
  const bobSession=await initialize(bob.token,12);
  assert.match(await call(bobSession,13,'mizan_read',{path:'persist.txt'}),/not_found|does not exist/i);
@@ -51,4 +81,7 @@ test('HTTP workspace persists across grants and MCP reconnects but stays isolate
  assert.equal(bobWorkspaces.workspaces.length,1);
  assert.equal(bobWorkspaces.workspaces[0].files,0);
  assert.notEqual(bobWorkspaces.workspaces[0].workspace_id,currentFirst.workspace_id);
+ assert.deepEqual(JSON.parse(await call(bobSession,21,'mizan_list_vars',{})),[]);
+ assert.deepEqual(JSON.parse(await call(bobSession,22,'mizan_user_input',{action:'list'})).requests,[]);
+ assert.deepEqual(JSON.parse(await call(bobSession,23,'mizan_share',{action:'list'})).shares,[]);
 });
