@@ -15,6 +15,8 @@ There has been no independent security review.
 
 File tools stay inside `roots`, refuse symlinks and hide common secret files such as `.env` and SSH keys. **None of this binds the shell**: a command can read whatever its operating-system user can.
 
+With a narrow `shell.allowCommands`, session variables that can start another program, such as `GIT_EXTERNAL_DIFF` or `PAGER`, are refused. That list cannot be complete, and many programs can start others by themselves. A short allow list prevents accidents, not a determined attacker.
+
 On Linux with [bubblewrap](https://github.com/containers/bubblewrap), commands run in a sandbox:
 
 - They cannot see Mizan's state folder (accounts, tokens, backups, other accounts' workspaces) or the server's environment, and cannot signal its processes.
@@ -29,7 +31,7 @@ Without bubblewrap there is no such separation; the server says so at the start,
 
 On a server that listens on `0.0.0.0`, such as the Fly.io setup, `/admin` is public and protected only by `MIZAN_ADMIN_PASSWORD`. Without that variable `/admin` does not exist.
 
-Passwords are stored as scrypt hashes, access tokens as SHA-256 hashes. Repeated wrong passwords lock the account for a while. Removing an account or changing its password ends its sessions.
+Passwords are stored as scrypt hashes, access tokens as SHA-256 hashes. Repeated wrong passwords lock the account for a while. Removing an account or changing its password ends its sessions. A refresh token that is used again after it was replaced ends the sign-in it belongs to.
 
 ## Network tools
 
@@ -39,7 +41,7 @@ Passwords are stored as scrypt hashes, access tokens as SHA-256 hashes. Repeated
 
 - State, backups, undo data and shares are not encrypted. Folder permissions are the only protection.
 - Backups contain hidden files, `.env` included. Their signature detects damage and changes, but not by someone who can read the signing key next to them.
-- The audit log is a hash chain in a local file. Whoever controls the server can rewrite it. Keep checkpoints elsewhere if that matters.
+- The audit log is a hash chain in a local file. Whoever controls the server can rewrite it. Keep checkpoints elsewhere if that matters. The separate log of a sign-in is deleted a week after the sign-in ended; the main log is never deleted.
 - The scan for secrets in written files knows only a few common formats.
 - A hostile process of the same user can win a race between a path check and the file access that follows.
 - Use one HTTP server per state folder.

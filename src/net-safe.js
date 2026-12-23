@@ -45,6 +45,12 @@ export async function resolvePublic(host) {
   return addresses;
 }
 
+// Old pages still name windows-1254, iso-8859-9 and others.
+function decodeBody(bytes, contentType) {
+  const charset = /charset\s*=\s*"?([\w.:-]{1,40})/.exec(contentType)?.[1];
+  try { return new TextDecoder(charset || 'utf-8').decode(bytes); } catch { return bytes.toString('utf8'); }
+}
+
 function requestPinned(url, address, timeoutMs, maxBytes, {allowImages=false}={}) {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -67,18 +73,20 @@ function requestPinned(url, address, timeoutMs, maxBytes, {allowImages=false}={}
       timeout: timeoutMs, maxHeaderSize: 16 * 1024, agent: false
     }, response => {
       const status = response.statusCode || 0;
+      response.on('error', error => finish(reject, error));
+      // The rest of an unwanted answer is not downloaded; it may be endless.
+      const end = (fn, value) => { finish(fn, value); req.destroy(); };
       if (status >= 300 && status < 400 && response.headers.location) {
-        response.resume();
-        return finish(resolve, { redirect: new URL(response.headers.location, url).href });
+        // Thrown here, an unusable address would end the whole server instead of this request.
+        const next = URL.canParse(response.headers.location, url) ? new URL(response.headers.location, url).href : null;
+        return next ? end(resolve, { redirect: next }) : end(reject, new Error('invalid_redirect'));
       }
       const contentType = String(response.headers['content-type'] || '').toLowerCase();
       if (!/^text\//.test(contentType) && !/(json|xml|javascript)/.test(contentType) && !(allowImages && /^image\/(?:jpeg|png|webp)$/.test(contentType))) {
-        response.resume();
-        return finish(reject, new Error('unsupported_content_type'));
+        return end(reject, new Error('unsupported_content_type'));
       }
       if (Number(response.headers['content-length'] || 0) > maxBytes) {
-        response.resume();
-        return finish(reject, new Error('response_too_large'));
+        return end(reject, new Error('response_too_large'));
       }
       const chunks = [];
       let size = 0;
@@ -88,10 +96,9 @@ function requestPinned(url, address, timeoutMs, maxBytes, {allowImages=false}={}
         chunks.push(chunk);
       });
       response.on('end', () => { const bodyBuffer=Buffer.concat(chunks); finish(resolve, {
-        status, contentType, bodyBuffer, body: bodyBuffer.toString('utf8'),
+        status, contentType, bodyBuffer, body: decodeBody(bodyBuffer, contentType),
         headers: { 'last-modified': response.headers['last-modified'] || null }
       }); });
-      response.on('error', error => finish(reject, error));
     });
     const totalTimer = setTimeout(() => req.destroy(new Error('network_total_timeout')), timeoutMs);
     req.on('timeout', () => req.destroy(new Error('network_idle_timeout')));

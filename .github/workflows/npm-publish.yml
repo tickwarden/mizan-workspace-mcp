@@ -30,7 +30,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+      - uses: ./.github/actions/setup
         with:
           node-version: ${{ matrix.node }}
 
@@ -102,7 +102,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-            # A new version can take a while to appear on the registry after publish.
+          # A new version can take a while to appear on the registry after publish.
           published=""
           latest=""
           for attempt in $(seq 1 30); do

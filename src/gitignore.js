@@ -1,11 +1,59 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {compileGlob} from './glob.js';
 
-function globRegex(pattern){let out='^';for(let i=0;i<pattern.length;i++){const c=pattern[i];if(c==='*'){if(pattern[i+1]==='*'){i++;if(pattern[i+1]==='/'){i++;out+='(?:.*/)?';}else out+='.*';}else out+='[^/]*';}else if(c==='?')out+='[^/]';else if(c==='['){const end=pattern.indexOf(']',i+1);if(end>i+1){let cls=pattern.slice(i+1,end);if(cls[0]==='!')cls='^'+cls.slice(1);out+=`[${cls}]`;i=end;}else out+='\\[';}else out+=c.replace(/[|\\{}()[\]^$+?.]/g,'\\$&');}return new RegExp(out+'$');}
-function parse(text){const rules=[];for(let raw of String(text).split(/\r?\n/)){if(raw.endsWith('\r'))raw=raw.slice(0,-1);if(!raw)continue;if(raw.startsWith('\\#')||raw.startsWith('\\!'))raw=raw.slice(1);else if(raw.startsWith('#'))continue;let negated=false;if(raw.startsWith('!')){negated=true;raw=raw.slice(1);if(!raw)continue;}raw=raw.replace(/(?<!\\)\s+$/,'');if(!raw)continue;raw=raw.replace(/\\([ #!])/g,'$1');const directoryOnly=raw.endsWith('/');if(directoryOnly)raw=raw.replace(/\/+$/,'');const anchored=raw.startsWith('/');raw=raw.replace(/^\/+/, '');if(!raw)continue;const hasSlash=raw.includes('/');rules.push({negated,directoryOnly,anchored,hasSlash,regex:globRegex(raw)});}return rules;}
-function readIgnoreFile(dir){const file=path.join(dir,'.gitignore');let fd;try{fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));const st=fs.fstatSync(fd);if(!st.isFile()||st.nlink!==1||st.size>256*1024)return[];return parse(fs.readFileSync(fd,'utf8'));}catch{return[];}finally{if(fd!==undefined)try{fs.closeSync(fd);}catch{}}}
-function ruleMatches(rule,relative,isDir){const parts=relative.split('/').filter(Boolean);if(!parts.length)return false;const prefixes=[];for(let i=0;i<parts.length;i++){const dir=i<parts.length-1||isDir;prefixes.push({value:parts.slice(0,i+1).join('/'),dir});}if(rule.hasSlash||rule.anchored){return prefixes.some((p,index)=>rule.regex.test(p.value)&&(!rule.directoryOnly||p.dir));}return prefixes.some((p,index)=>rule.regex.test(parts[index])&&(!rule.directoryOnly||p.dir));}
-function ignored(abs,isDir,rules){let result=false;for(const rule of rules){const rel=path.relative(rule.base,abs).split(path.sep).join('/');if(rel==='..'||rel.startsWith('../')||path.isAbsolute(rel))continue;if(ruleMatches(rule,rel,isDir))result=!rule.negated;}return result;}
-function ancestors(root,base){const dirs=[];let current=base;while(current!==root&&!path.relative(root,current).startsWith('..')&&!path.isAbsolute(path.relative(root,current))){dirs.push(current);const parent=path.dirname(current);if(parent===current)break;current=parent;}dirs.push(root);return dirs.reverse();}
+const MAX_IGNORE_BYTES=256*1024,BUDGET_MS=3000;
 
-export function gitignoreWalk(root,base,max=5000){const inherited=[];for(const dir of ancestors(root,base).slice(0,-1))inherited.push(...readIgnoreFile(dir).map(rule=>({...rule,base:dir})));const results=[],stack=[{dir:base,rules:inherited}];let visited=0,partial=false;while(stack.length){const frame=stack.pop();let dirStat;try{dirStat=fs.lstatSync(frame.dir);}catch{continue;}if(!dirStat.isDirectory()||dirStat.isSymbolicLink())continue;const local=[...frame.rules,...readIgnoreFile(frame.dir).map(rule=>({...rule,base:frame.dir}))];let entries=[];try{entries=fs.readdirSync(frame.dir,{withFileTypes:true});}catch{continue;}for(const entry of entries){if(++visited>max){partial=true;break;}const absolute=path.join(frame.dir,entry.name);let stat;try{stat=fs.lstatSync(absolute);}catch{continue;}if(stat.isSymbolicLink()||(!stat.isFile()&&!stat.isDirectory()))continue;const directory=stat.isDirectory();if(ignored(absolute,directory,local))continue;results.push(absolute);if(directory)stack.push({dir:absolute,rules:local});}if(partial)break;}if(stack.length)partial=true;return{items:results,partial};}
+/** One .gitignore file. A line that makes no sense matches nothing; the others stay in force. */
+function parse(text,base){
+ const rules=[];
+ for(let line of text.split(/\r?\n/)){
+  if(!line||line.startsWith('#'))continue;
+  const negated=line.startsWith('!');if(negated)line=line.slice(1);
+  let end=line.length;while(end&&/\s/.test(line[end-1])&&line[end-2]!=='\\')end--;line=line.slice(0,end);
+  const directoryOnly=line.endsWith('/');if(directoryOnly)line=line.replace(/\/+$/,'');
+  // A slash at the start or in the middle ties the pattern to this folder, otherwise it applies to names below it.
+  const anchored=line.includes('/');line=line.replace(/^\/+/,'');
+  if(line)rules.push({base,negated,directoryOnly,anchored,matches:compileGlob(line,{classes:true})});
+ }
+ return rules;
+}
+function readIgnoreFile(dir){
+ let fd;
+ try{fd=fs.openSync(path.join(dir,'.gitignore'),fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0)|(fs.constants.O_NONBLOCK??0));const st=fs.fstatSync(fd);return st.isFile()&&st.nlink===1&&st.size<=MAX_IGNORE_BYTES?parse(fs.readFileSync(fd,'utf8'),dir):[];}
+ catch{return[];}finally{if(fd!==undefined)fs.closeSync(fd);}
+}
+/** The last matching rule decides. Parents need no check here: the walk does not enter an ignored folder. */
+function isIgnored(file,directory,rules){
+ const relative=new Map();
+ for(let i=rules.length-1;i>=0;i--){
+  const rule=rules[i];if(rule.directoryOnly&&!directory)continue;
+  if(!relative.has(rule.base))relative.set(rule.base,path.relative(rule.base,file).split(path.sep).join('/'));
+  if(rule.matches(rule.anchored?relative.get(rule.base):path.basename(file)))return!rule.negated;
+ }
+ return false;
+}
+/**
+ * Files and folders below `base`, without following symlinks. `skip(file)` leaves entries out before they count
+ * towards `max`, so that a large .git folder does not use up the budget of a search.
+ */
+export function walkWorkspace(root,base,max=5000,{respectGitignore=true,skip=()=>false}={}){
+ if(fs.lstatSync(base,{throwIfNoEntry:false})?.isFile())return{items:skip(base)?[]:[base],partial:false};
+ const items=[],deadline=Date.now()+BUDGET_MS;let rules=[],visited=0;
+ if(respectGitignore){
+  let dir=root;for(const part of path.relative(root,base).split(path.sep).filter(Boolean)){rules=[...rules,...readIgnoreFile(dir)];dir=path.join(dir,part);if(isIgnored(dir,true,rules))return{items,partial:false};}
+ }
+ const stack=[{dir:base,rules}];
+ while(stack.length){
+  const frame=stack.pop();let entries;
+  try{const st=fs.lstatSync(frame.dir);if(!st.isDirectory())continue;entries=fs.readdirSync(frame.dir,{withFileTypes:true});}catch{continue;}
+  const local=respectGitignore?[...frame.rules,...readIgnoreFile(frame.dir)]:[];
+  for(const entry of entries){
+   const directory=entry.isDirectory(),file=path.join(frame.dir,entry.name);if(!directory&&!entry.isFile()||skip(file))continue;
+   if(++visited>max||visited%64===0&&Date.now()>deadline)return{items,partial:true};
+   if(local.length&&isIgnored(file,directory,local))continue;
+   items.push(file);if(directory)stack.push({dir:file,rules:local});
+  }
+ }
+ return{items,partial:false};
+}

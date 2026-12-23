@@ -6,14 +6,20 @@ import path from 'node:path';
 import {once} from 'node:events';
 import {validatePolicy} from '../src/policy.js';
 import {startHttpServer} from '../src/http.js';
+import {StateStore} from '../src/state.js';
+import {sha256} from '../src/paths.js';
 
 test('HTTP runtime resolves MIZAN_STATE_DIR at server startup, not module import',async t=>{
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'mizan-dynamic-state-')),root=path.join(tmp,'root'),state=path.join(tmp,'state');fs.mkdirSync(root);
  const old={state:process.env.MIZAN_STATE_DIR,password:process.env.MIZAN_ADMIN_PASSWORD,config:process.env.MIZAN_CONFIG};
  process.env.MIZAN_STATE_DIR=state;process.env.MIZAN_ADMIN_PASSWORD='test-only-password';delete process.env.MIZAN_CONFIG;
+ // The logs of ended sign-ins go after a week. That of a sign-in still valid stays, however old.
+ const logs=path.join(state,'audit'),name=key=>`grant-${sha256(key).slice(0,32)}.jsonl`,old8=Date.now()/1000-8*86400;fs.mkdirSync(logs,{recursive:true});new StateStore(state).addGrant({access:'a',refresh:'r',sub:'local:a',login:'a',session:'s',clientId:'c'});
+ for(const[file,time]of[[name('local:a:s:grant'),old8],[name('local:b:gone:grant'),old8],[`${name('local:b:gone:grant')}.1`,old8],[name('local:b:recent:grant'),old8+2*86400],['other.jsonl',old8]]){fs.writeFileSync(path.join(logs,file),'');fs.utimesSync(path.join(logs,file),time,time);}
  const runtime=await startHttpServer(validatePolicy({profile:'balanced',roots:[root]}),{host:'127.0.0.1',port:0,admin:true,oauth:false});await once(runtime.server,'listening');
  t.after(async()=>{await runtime.close();fs.rmSync(tmp,{recursive:true,force:true});for(const[k,v]of Object.entries(old)){const key={state:'MIZAN_STATE_DIR',password:'MIZAN_ADMIN_PASSWORD',config:'MIZAN_CONFIG'}[k];if(v===undefined)delete process.env[key];else process.env[key]=v;}});
  assert.equal(runtime.audit.file,path.join(state,'audit.jsonl'));assert.equal(fs.existsSync(runtime.audit.file),true);
+ assert.deepEqual(fs.readdirSync(logs).sort(),[name('local:a:s:grant'),name('local:b:recent:grant'),'other.jsonl'].sort());
 });
 
 

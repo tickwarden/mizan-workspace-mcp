@@ -12,6 +12,11 @@
       "*"
     ]
   },
+  "transfer": {
+    "sources": [
+      "/state/uploads"
+    ]
+  },
   "network": {
     "enabled": true,
     "allowDomains": [

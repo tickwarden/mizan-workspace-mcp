@@ -6,7 +6,7 @@ import path from 'node:path';
 import {validatePolicy} from '../src/policy.js';
 import {ToolEngine} from '../src/tools.js';
 import {AuditLog} from '../src/audit.js';
-import {gitignoreWalk} from '../src/gitignore.js';
+import {walkWorkspace} from '../src/gitignore.js';
 
 test('search respects nested .gitignore rules and explicit opt-out',async t=>{
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'mizan-gitignore-')),root=path.join(tmp,'root');fs.mkdirSync(root);t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
@@ -19,7 +19,7 @@ test('search respects nested .gitignore rules and explicit opt-out',async t=>{
 });
 
 test('gitignore walker supports anchored, recursive and directory-only rules without following symlinks',()=>{
- const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'mizan-ignore-walk-')),root=path.join(tmp,'root');fs.mkdirSync(root);fs.writeFileSync(path.join(root,'.gitignore'),'/root.txt\n**/cache/**\nlogs/\n');fs.mkdirSync(path.join(root,'a','cache'),{recursive:true});fs.mkdirSync(path.join(root,'logs'));for(const file of ['root.txt','a/visible.txt','a/cache/data.txt','logs/app.log']){const dst=path.join(root,file);fs.mkdirSync(path.dirname(dst),{recursive:true});fs.writeFileSync(dst,'x');}const outside=path.join(tmp,'outside');fs.writeFileSync(outside,'secret');fs.symlinkSync(outside,path.join(root,'escape'));try{const scan=gitignoreWalk(root,root,100);const rel=scan.items.map(x=>path.relative(root,x).split(path.sep).join('/'));assert.ok(!rel.includes('root.txt'));assert.ok(!rel.includes('a/cache/data.txt'));assert.ok(!rel.includes('logs/app.log'));assert.ok(!rel.includes('escape'));assert.ok(rel.includes('a/visible.txt'));assert.equal(scan.partial,false);}finally{fs.rmSync(tmp,{recursive:true,force:true});}
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'mizan-ignore-walk-')),root=path.join(tmp,'root');fs.mkdirSync(root);fs.writeFileSync(path.join(root,'.gitignore'),'/root.txt\n**/cache/**\nlogs/\n');fs.mkdirSync(path.join(root,'a','cache'),{recursive:true});fs.mkdirSync(path.join(root,'logs'));for(const file of ['root.txt','a/visible.txt','a/cache/data.txt','logs/app.log']){const dst=path.join(root,file);fs.mkdirSync(path.dirname(dst),{recursive:true});fs.writeFileSync(dst,'x');}const outside=path.join(tmp,'outside');fs.writeFileSync(outside,'secret');fs.symlinkSync(outside,path.join(root,'escape'));try{const scan=walkWorkspace(root,root,100);const rel=scan.items.map(x=>path.relative(root,x).split(path.sep).join('/'));assert.ok(!rel.includes('root.txt'));assert.ok(!rel.includes('a/cache/data.txt'));assert.ok(!rel.includes('logs/app.log'));assert.ok(!rel.includes('escape'));assert.ok(rel.includes('a/visible.txt'));assert.equal(scan.partial,false);}finally{fs.rmSync(tmp,{recursive:true,force:true});}
 });
 
 test('glob respects nested .gitignore rules by default and can explicitly include ignored paths',async t=>{

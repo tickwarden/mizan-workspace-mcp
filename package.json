@@ -1,6 +1,6 @@
 {
   "name": "mizan-workspace-mcp",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "description": "MCP workspace server: give Claude or ChatGPT a folder with files, shell, web access and backups. One command to publish.",
   "repository": {

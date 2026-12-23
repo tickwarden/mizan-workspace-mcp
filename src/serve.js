@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
+import {within} from './paths.js';
 import {validatePolicy} from './policy.js';
 import {isolationOf} from './sandbox.js';
 import {LocalAccounts} from './accounts.js';
@@ -11,11 +12,10 @@ import {findCloudflared,openTunnel,reachable} from './tunnel.js';
 
 export const COMMAND=process.env.npm_command==='exec'?'npx mizan-workspace-mcp':'mizan';
 const LOOPBACK=['127.0.0.1','::1','localhost'];
-const contains=(a,b)=>{const r=path.relative(a,b);return r===''||(r!=='..'&&!r.startsWith(`..${path.sep}`)&&!path.isAbsolute(r));};
 
 /** The current folder, unless it is the home folder, a file system root, read-only or holds Mizan's own state. */
 export function chooseFolder(stateDir,cwd=process.cwd()){
- try{const real=fs.realpathSync(cwd);fs.accessSync(real,fs.constants.W_OK);if(real!==path.parse(real).root&&real!==fs.realpathSync(os.homedir())&&!contains(real,path.resolve(stateDir))&&!contains(path.resolve(stateDir),real))return real;}catch{}
+ try{const real=fs.realpathSync(cwd);fs.accessSync(real,fs.constants.W_OK);if(!within(real,fs.realpathSync(os.homedir()))&&!within(real,path.resolve(stateDir))&&!within(path.resolve(stateDir),real))return real;}catch{}
  const folder=path.join(os.homedir(),'mizan');fs.mkdirSync(folder,{recursive:true});return folder;
 }
 /** The first `mizan serve --http` on a computer: one owner, one folder, everything switched on, sign-in required. */

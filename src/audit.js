@@ -5,12 +5,32 @@ import {atomicWrite} from './paths.js';
 
 const ZERO='0'.repeat(64);
 const hash=o=>crypto.createHash('sha256').update(JSON.stringify(o)).digest('hex');
-export function verifyAudit(text,expectedHead) {
+function* textLines(text){for(let from=0;from<text.length;){const end=text.indexOf('\n',from),to=end<0?text.length:end;if(to>from)yield text.slice(from,to);from=to+1;}}
+/** Lines of a file without loading all of it: a full log has 64 MB, and small servers have little more memory. */
+function* fileLines(fd,end=Infinity){
+  const block=Buffer.alloc(1024*1024);let rest=Buffer.alloc(0),at=0;
+  while(at<end){
+    const n=fs.readSync(fd,block,0,Math.min(block.length,end-at),at);if(!n)break;at+=n;
+    const data=rest.length?Buffer.concat([rest,block.subarray(0,n)]):block.subarray(0,n);let from=0;
+    for(let i;(i=data.indexOf(10,from))>=0;from=i+1)if(i>from)yield data.toString('utf8',from,i);
+    rest=Buffer.from(data.subarray(from));
+  }
+  if(rest.length)yield rest.toString('utf8');
+}
+export const verifyAudit=(text,expectedHead)=>verifyLines(textLines(text),expectedHead);
+export function verifyAuditFile(file,expectedHead){const fd=fs.openSync(file,fs.constants.O_RDONLY);try{return verifyLines(fileLines(fd),expectedHead);}finally{fs.closeSync(fd);}}
+function verifyLines(lines,expectedHead) {
   let prev=ZERO,seq=0;
-  try { for(const line of text.split('\n').filter(Boolean)){const row=JSON.parse(line),{hash:claimed,...body}=row;if(body.seq!==seq||body.prev!==prev||hash(body)!==claimed)return{ok:false,entries:seq,reason:'chain mismatch',brokenAt:seq};prev=claimed;seq++;} }
+  try { for(const line of lines){const row=JSON.parse(line),{hash:claimed,...body}=row;if(body.seq!==seq||body.prev!==prev||hash(body)!==claimed)return{ok:false,entries:seq,reason:'chain mismatch',brokenAt:seq};prev=claimed;seq++;} }
   catch(e){return{ok:false,entries:seq,reason:`invalid JSON: ${e.message}`,brokenAt:seq};}
   if(expectedHead&&expectedHead!==prev)return{ok:false,entries:seq,head:prev,reason:'checkpoint mismatch'};
   return{ok:true,entries:seq,head:prev};
+}
+/** Where the last complete line ends. */
+function lastLineEnd(fd,size){
+  const block=Buffer.alloc(64*1024);
+  for(let end=size;end>0;){const from=Math.max(0,end-block.length);fs.readSync(fd,block,0,end-from,from);const i=block.subarray(0,end-from).lastIndexOf(10);if(i>=0)return from+i+1;end=from;}
+  return 0;
 }
 export class AuditLog {
   constructor(file,{failClosed=true,maxBytes=64*1024*1024,rotate=true}={}) {
@@ -24,9 +44,8 @@ export class AuditLog {
     let st;try{st=fs.lstatSync(this.file);}catch(e){if(e.code!=='ENOENT')throw e;fs.writeFileSync(this.file,'',{mode:0o600,flag:'wx'});return;}
     if(!st.isFile()||st.isSymbolicLink()||st.nlink!==1)throw new Error('audit file must be a regular single-link file');
     fs.chmodSync(this.file,0o600);
-    let text=fs.readFileSync(this.file,'utf8');const complete=text.lastIndexOf('\n')+1,torn=Buffer.byteLength(text.slice(complete));
-    if(torn){text=text.slice(0,complete);fs.truncateSync(this.file,Buffer.byteLength(text));}
-    const checked=verifyAudit(text);
+    let checked,torn;const fd=fs.openSync(this.file,fs.constants.O_RDWR|(fs.constants.O_NOFOLLOW??0));
+    try{const complete=lastLineEnd(fd,st.size);torn=st.size-complete;if(torn)fs.ftruncateSync(fd,complete);checked=verifyLines(fileLines(fd,complete));}finally{fs.closeSync(fd);}
     if(checked.ok){this.prev=checked.head;this.seq=checked.entries;if(torn)this._append({type:'audit_recovered',dropped_bytes:torn});return;}
     const sealed=`${this.file}.broken-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
     fs.renameSync(this.file,sealed);fs.writeFileSync(this.file,'',{mode:0o600,flag:'wx'});
@@ -57,6 +76,11 @@ export class AuditLog {
     if(this.file){if(st.size+Buffer.byteLength(row)>this.maxBytes&&event.type!=='segment_start')throw new Error('audit maxBytes reached');const fd=fs.openSync(this.file,fs.constants.O_WRONLY|fs.constants.O_APPEND|(fs.constants.O_NOFOLLOW??0));try{fs.writeSync(fd,row);fs.fsyncSync(fd);}finally{fs.closeSync(fd);}this.size=st.size+Buffer.byteLength(row);}this.prev=digest;this.seq++;return digest;}
     catch(e){if(this.failClosed)throw new Error(`audit_write_failed: ${e.message}`);return null;}
   }
-  export(){if(!this.file)return'';const fd=fs.openSync(this.file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));try{const st=fs.fstatSync(fd);if(!st.isFile()||st.nlink!==1||st.size>this.maxBytes)throw new Error('audit_export_file_unsafe_or_too_large');return fs.readFileSync(fd,'utf8');}finally{fs.closeSync(fd);}}
+  export(limit=this.maxBytes){if(!this.file)return'';const fd=fs.openSync(this.file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));try{const st=fs.fstatSync(fd);if(!st.isFile()||st.nlink!==1)throw new Error('audit_export_file_unsafe');if(st.size>limit)throw new Error('audit_snapshot_too_large_use_local_cli');return fs.readFileSync(fd,'utf8');}finally{fs.closeSync(fd);}}
+  /** The newest entries, read from the last 512 KB. */
+  tail(count){
+    if(!this.file)return[];const fd=fs.openSync(this.file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));
+    try{const size=fs.fstatSync(fd).size,length=Math.min(size,512*1024),part=Buffer.alloc(length);fs.readSync(fd,part,0,length,size-length);const from=length<size?part.indexOf(10)+1:0;return part.toString('utf8',from).split('\n').filter(Boolean).slice(-count);}finally{fs.closeSync(fd);}
+  }
   checkpoint(){return{entries:this.seq,head:this.prev};}
 }

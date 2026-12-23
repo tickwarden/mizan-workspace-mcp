@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { assertInside, isDeniedPath, readRegular, sha256 } from './paths.js';
+import { assertInside, isDeniedPath, readRegular, sha256, within } from './paths.js';
 
 /**
  * Workspace snapshots.
@@ -18,14 +18,10 @@ const GC_AGE_MS = 10 * 60_000;
 const MANIFEST_BYTES = 32 * 1024 * 1024;
 const ID_RE = /^[a-f0-9]{32}$/;
 const HASH_RE = /^[a-f0-9]{64}$/;
-const DEPENDENCIES = new Set(['node_modules', '.venv', 'venv', '__pycache__']);
+export const DEPENDENCIES = new Set(['node_modules', '.venv', 'venv', '__pycache__']);
 const READ = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
 const ownerHash = owner => sha256(Buffer.from(String(owner))).slice(0, 32);
 const rootHash = root => sha256(Buffer.from(path.resolve(root)));
-const within = (root, target) => {
-  const rel = path.relative(root, target);
-  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
-};
 const mb = bytes => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 const sample = rows => rows.slice(0, 50);
 
