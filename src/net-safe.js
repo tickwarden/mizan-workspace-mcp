@@ -25,14 +25,14 @@ function safeAddress(address) {
   return net.isIP(address) === 4 && publicIPv4(address);
 }
 
-function domainAllowed(host, domains) {
+export function domainAllowed(host, domains) {
   return domains.some(raw => {
     const domain = raw.toLowerCase().replace(/^\*\./, '').replace(/\.$/, '');
     return host === domain || host.endsWith(`.${domain}`);
   });
 }
 
-async function resolvePublic(host) {
+export async function resolvePublic(host) {
   if (net.isIP(host)) {
     if (!safeAddress(host)) throw new Error('private_or_reserved_ip');
     return [{ address: host, family: 4 }];
