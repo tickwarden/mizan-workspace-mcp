@@ -172,6 +172,8 @@ Deny rules apply to the matched path and everything under it. `tools.limits` (fo
 
 Set `shell.enabled` and `shell.container.enabled` to run commands with `docker run` (no network, read-only image, only the workspace mounted). Pull the image first (`docker pull node:22-alpine`). Files inside the workspace, including `.env`, are visible to commands.
 
+`shell.container.https: true` (with `network.enabled` and `network.allowDomains`) lets commands reach those domains on port 443 through a proxy, for example `registry.npmjs.org` for `npm ci`. Linux hosts only, and the image needs `node`. A command that can reach a domain can also send workspace data to it.
+
 ### Account portal and operators
 
 With `oauth.localAccounts: true`, `/account` lets a user see the personal URL, toggle tools, change the password, sign out everywhere or delete the account. `oauth.signup` is `invite` (default), `first`, `open` or `off`. Accounts listed in `oauth.operators` also get `mizan_operator`. Create an operator account with the CLI before listing its name, so nobody else can register it.
