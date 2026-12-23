@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- AI-written (Claude): `guard.mode` locks state-changing and data-leaking tools after untrusted content enters a session. Off by default, `external` in the Fly config.
+- Add `mizan config edit`: opens the policy with `code --wait` (override with `MIZAN_EDITOR`) and saves only if it validates.
+- `guard.mode` locks state-changing and data-leaking tools after untrusted content enters a session. Off by default, `external` in the Fly config.
 
 ## 0.7.0 — 2026-12-23
 
@@ -24,9 +25,6 @@
 - Fix: MCP notifications no longer receive responses.
 - Add `MIZAN_CLIENT_IP_HEADER` for per-user sign-in limits behind a proxy.
 
-## Unreleased
-
-- Add `mizan config edit`: opens the policy with `code --wait` (override with `MIZAN_EDITOR`) and saves only if it validates. (written by AI)
 
 ## 0.4.0 — 2026-12-22
 
