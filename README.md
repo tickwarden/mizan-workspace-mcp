@@ -112,6 +112,7 @@ The policy is `~/.mizan/config.json`. Change it with `mizan config edit` or, for
 | `admin.host`, `admin.port`, `admin.tunnel` | Where the server listens, and whether `serve --http` opens a public address. |
 | `guard.mode` | `external` locks changes for the rest of a conversation once it has read a web page. |
 | `tools.disabled`, `tools.perMinute` | Switch tools off or limit them. |
+| `tools.maxResultChars` | The most characters one result may have, 20,000 unless set. Longer ones are cut and say how to go on. |
 
 `mizan init` writes a strict, read-only policy instead of the one from the first start.
 

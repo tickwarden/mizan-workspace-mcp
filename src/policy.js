@@ -26,7 +26,7 @@ const ALLOWED = {
   oauth: new Set(['githubClientId','githubScopes','allowedLogins','allowedEmails','requireVerifiedEmail','redirectUris','localAccounts','signup']),
   admin: new Set(['host','port','lockPolicy','tunnel']),
   session: new Set(['isolateWorkspaces','ttlSeconds']),
-  tools: new Set(['disabled','limits','perMinute']),
+  tools: new Set(['disabled','limits','perMinute','maxResultChars']),
   transfer: new Set(['sources']),
   guard: new Set(['mode'])
 };
@@ -63,7 +63,7 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
     oauth:{githubScopes:[...DEFAULTS.githubScopes],allowedLogins:[],allowedEmails:[],requireVerifiedEmail:false,redirectUris:[],localAccounts:false,signup:'invite',...(raw.oauth??{})},
     admin:{host:'127.0.0.1',port:8787,lockPolicy:false,tunnel:false,...(raw.admin??{})},
     session:{isolateWorkspaces:DEFAULTS.sessionIsolation,ttlSeconds:43200,...(raw.session??{})},
-    tools:{disabled:[],limits:{},perMinute:{},...(raw.tools??{})},
+    tools:{disabled:[],limits:{},perMinute:{},maxResultChars:20_000,...(raw.tools??{})},
     transfer:{sources:[],...(raw.transfer??{})},
     guard:{mode:'off',...(raw.guard??{})}
   };
@@ -93,6 +93,7 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
   for (const k of ['allowedLogins','allowedEmails','githubScopes','redirectUris']) stringArray(p.oauth[k],`oauth.${k}`);
   stringArray(p.tools.disabled,'tools.disabled');
   const knownTools=new Set(toolDefinitions().map(x=>x.name));for(const name of p.tools.disabled)if(!knownTools.has(name))throw new Error(`unknown tool in tools.disabled: ${name}`);
+  int(p.tools.maxResultChars,'tools.maxResultChars');if(p.tools.maxResultChars<2000||p.tools.maxResultChars>400_000)throw new Error('tools.maxResultChars must be between 2000 and 400000');
   object(p.tools.limits,'tools.limits');for(const [name,limit] of Object.entries(p.tools.limits)){if(!knownTools.has(name)||name==='mizan_status')throw new Error(`tool cannot be limited: ${name}`);int(limit,`tools.limits.${name}`);}
   object(p.tools.perMinute,'tools.perMinute');for(const [name,limit] of Object.entries(p.tools.perMinute)){if(!knownTools.has(name)||name==='mizan_status')throw new Error(`tool cannot be limited: ${name}`);int(limit,`tools.perMinute.${name}`);if(limit>10_000)throw new Error('tools.perMinute exceeds hard ceiling');}
   int(p.shell.backgroundTimeoutMs,'shell.backgroundTimeoutMs');if(p.shell.backgroundTimeoutMs>3_600_000)throw new Error('shell.backgroundTimeoutMs exceeds one hour');

@@ -49,7 +49,7 @@ test('undo survives a new engine and shell deny rules win',async()=>{
   const policy=validatePolicy({roots:[tmp()],fs:{allowWrite:true},shell:{enabled:true,allowCommands:['git *','echo'],denyCommands:['git push'],denyArgs:['--exec*']}});
   const call=async(engine,n,a)=>(await engine.call(n,a)).content[0].text;
   await call(new ToolEngine(policy,null),'mizan_write',{path:'a.txt',content:'x'});
-  assert.match(await call(new ToolEngine(policy,null),'mizan_undo',{}),/"undone": true/);
+  assert.match(await call(new ToolEngine(policy,null),'mizan_undo',{}),/"undone":true/);
   assert.equal(fs.existsSync(path.join(policy.roots[0],'a.txt')),false);
   const engine=new ToolEngine(policy,null);
   assert.match(await call(engine,'mizan_shell',{argv:['git','push']}),/command_denied/);
