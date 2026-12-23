@@ -1,8 +1,11 @@
 {
+  "profile": "open",
   "roots": ["/data/workspace"],
   "fs": { "allowWrite": true },
-  "shell": { "enabled": false },
+  "shell": { "enabled": true , "allowCommands": ["*"] },
+  "network": { "enabled": true, "allowDomains": ["*"] },
   "session": { "isolateWorkspaces": true },
   "oauth": { "localAccounts": true, "signup": "invite" },
-  "admin": { "host": "0.0.0.0", "port": 8787 }
+  "admin": { "host": "0.0.0.0", "port": 8787 },
+  "audit": { "failClosed": true }
 }
