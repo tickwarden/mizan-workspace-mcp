@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0 — 2026-12-23
+
+- Add the OAuth device flow (`/device`) and a Fly.io deployment example.
+- Add optional Docker isolation for `mizan_shell` (`shell.container`).
+- Admin console previews policy changes and asks before saving a weaker one; add `mizan policy diff`.
+- Fix: overwrites keep file permissions.
+- Fix: removed or reset accounts stop their running sessions, jobs and schedules.
+- Fix: parallel guesses could bypass the password lockout.
+- Fix: `**/` globs missed root files; `*` crossed directories (behaviour change).
+- Fix: MCP notifications no longer receive responses.
+- Add `MIZAN_CLIENT_IP_HEADER` for per-user sign-in limits behind a proxy.
+
 ## Unreleased
 
 - Add `mizan config edit`: opens the policy with `code --wait` (override with `MIZAN_EDITOR`) and saves only if it validates. (AI ile yazıldı)

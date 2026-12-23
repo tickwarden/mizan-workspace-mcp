@@ -1,6 +1,6 @@
 {
   "name": "mizan-workspace-mcp",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "Policy-first MCP workspace server with admin console, OAuth gateway and CLI",
   "repository": {
