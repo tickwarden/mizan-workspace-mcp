@@ -6,12 +6,12 @@ on:
     branches: [main]
     paths:
       - 'src/**'
+      - 'deploy/fly/config.json'
       - 'package.json'
       - '.dockerignore'
       - 'Dockerfile'
       - 'docker-entrypoint.sh'
       - 'fly.toml'
-      - '.github/workflows/deploy-fly.yml'
 
 permissions:
   contents: read
@@ -44,6 +44,11 @@ jobs:
 
       - name: Verify source, tests, and package contents before deployment
         run: npm run verify
+
+      - name: Build and validate the Fly production image
+        run: |
+          docker build -t mizan-fly-smoke .
+          docker run --rm --entrypoint node mizan-fly-smoke src/cli.js check /config/config.json
 
       - name: Install flyctl
         uses: superfly/flyctl-actions/setup-flyctl@bbcd1a56a152a17ba6a0f72011ea586b7364cbaa # pinned, verified upstream commit
