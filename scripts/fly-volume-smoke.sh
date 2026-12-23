@@ -19,7 +19,7 @@ docker run --rm --volume "$volume:/state" node:22-alpine chown root:root /state
 docker run --detach --name "$container" \
   --volume "$volume:/state" \
   --env MIZAN_ADMIN_PASSWORD=ci-only-temporary-password \
-  --env MIZAN_PUBLIC_URL=https://mizan-volume-smoke.invalid \
+  --env MIZAN_PUBLIC_URL=https://127.0.0.1:8787 \
   "$image" >/dev/null
 
 for attempt in $(seq 1 20); do
