@@ -1,0 +1,20 @@
+# AI-written (Claude). Not yet deployed by the author; see README.md in this folder.
+app = "change-me-mizan"
+primary_region = "ams"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  MIZAN_CLIENT_IP_HEADER = "fly-client-ip"
+
+[mounts]
+  source = "mizan_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8787
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0

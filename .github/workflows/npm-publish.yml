@@ -125,7 +125,12 @@ jobs:
           npm install --prefix "$tmp" --prefer-online --userconfig "$tmp/npmrc" --ignore-scripts --engine-strict "$PACKAGE_NAME@$PACKAGE_VERSION"
           "$tmp/node_modules/.bin/mizan" help
           cd "$tmp"
-          npm --userconfig "$tmp/npmrc" audit signatures
+          for attempt in $(seq 1 10); do
+            npm --userconfig "$tmp/npmrc" audit signatures && break
+            [[ $attempt == 10 ]] && exit 1
+            echo "Attestation not available yet (attempt $attempt/10); retrying in 20s."
+            sleep 20
+          done
 
       - name: Confirm release result
         env:

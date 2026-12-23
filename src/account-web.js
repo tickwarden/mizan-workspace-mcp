@@ -8,7 +8,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const random=n=>crypto.randomBytes(n).toString('base64url');
 const same=(a,b)=>{const x=Buffer.from(String(a)),y=Buffer.from(String(b));return x.length===y.length&&crypto.timingSafeEqual(x,y);};
 
-export function createAccountWeb({accounts,workspaceStore,policy,audit,enabled,onRevoke}){
+export function createAccountWeb({accounts,workspaceStore,policy,audit,enabled,onRevoke,clientIp}){
  const sessions=new Map(),attempts=new Map();
  const signup=policy.oauth.signup;
  function page(res,status,title,body,headers={}){
@@ -23,7 +23,7 @@ export function createAccountWeb({accounts,workspaceStore,policy,audit,enabled,o
   const id=random(32);sessions.set(id,{user,version:accounts.version(user),csrf:random(24),expires:Date.now()+TTL});
   redirect(res,'/account',{'set-cookie':`${COOKIE}=${id}; HttpOnly; SameSite=Strict; Path=/account; Max-Age=${TTL/1000}${secure?'; Secure':''}`});
  }
- function limited(req){const ip=req.socket.remoteAddress||'unknown',now=Date.now();let b=attempts.get(ip);if(!b||now-b.start>600_000){if(attempts.size>10_000)attempts.clear();b={n:0,start:now};attempts.set(ip,b);}return++b.n>30;}
+ function limited(req){const ip=clientIp(req),now=Date.now();let b=attempts.get(ip);if(!b||now-b.start>600_000){if(attempts.size>10_000)attempts.clear();b={n:0,start:now};attempts.set(ip,b);}return++b.n>30;}
  function signInPage(res,invite,notice=''){
   const needsInvite=signup==='invite'||(signup==='first'&&accounts.list().length>0);
   const register=signup!=='off'?`<section><h2>Create account</h2><form method="post" action="/account/register"><input name="user" placeholder="Username" autocomplete="username" required><input name="password" type="password" placeholder="Password (12+ characters)" autocomplete="new-password" required>${needsInvite?`<input name="invite" placeholder="Invite code" value="${esc(invite)}" autocomplete="off" required>`:''}<button>Create</button></form></section>`:'';
