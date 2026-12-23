@@ -144,9 +144,3 @@ export async function safeFetchRaw(policy, input, {maxBytes:requestedMax,allowIm
   }
   throw new Error('redirect_limit');
 }
-
-export async function safeFetch(policy, input) {
-  const {body,body_bytes,...meta} = await safeFetchRaw(policy, input);
-  const escaped = body.replace(/<\/untrusted_web_content/gi, '<\\/untrusted_web_content');
-  return {...meta, content:`<untrusted_web_content>${escaped}</untrusted_web_content>`};
-}

@@ -32,7 +32,7 @@ test('HTTP workspace persists across grants and MCP reconnects but stays isolate
  assert.equal(currentSecond.workspace_id,currentFirst.workspace_id);
  assert.match(await call(aliceSecond,6,'mizan_read',{path:'persist.txt'}),/same account, same workspace/);
  const directory=JSON.parse(await call(aliceSecond,7,'mizan_list',{path:'.'}));
- assert.ok(directory.some(item=>item.name==='persist.txt'&&item.type==='file'));
+ assert.ok(directory.entries.includes('persist.txt'));
  const workspaces=JSON.parse(await call(aliceSecond,8,'mizan_workspace',{action:'list'}));
  assert.equal(workspaces.workspaces.length,1);
  assert.equal(workspaces.workspaces[0].files,1);

@@ -21,7 +21,7 @@ import {StateStore} from '../src/state.js';
 import {createMcpHandler} from '../src/mcp.js';
 import {sanitizeFetchedHtml} from '../src/html.js';
 import {scanResult} from '../src/injection-scan.js';
-import {safeFetch} from '../src/net-safe.js';
+import {fetchPage} from '../src/html.js';
 
 const cli=fileURLToPath(new URL('../src/cli.js',import.meta.url)),windows=process.platform==='win32';
 function fixture(t,patch={}){
@@ -40,7 +40,7 @@ test('mizan_stop clears the session, works without accounts and can start an emp
  assert.deepEqual([await f.call('mizan_list_vars'),await f.call('mizan_schedule',{action:'list'}),await f.call('mizan_jobs')],[[],[],[]]);
  assert.equal((await f.call('mizan_stop',{title:'x',reason:'y',directive:'none'})).directive,null);assert.match(await f.call('mizan_stop',{title:'x'}),/reason:required/);
  assert.match(await f.call('mizan_stop',{title:'x',reason:'y',reset_environment:true}),/reset_environment_needs_account_workspaces/);
- const own=account(f);await own.call('mizan_write',{path:'a',content:'1'});const reset=await own.call('mizan_stop',{title:'x',reason:'y',reset_environment:true});assert.equal(reset.environment.label,'stop');assert.deepEqual(await own.call('mizan_list'),[]);assert.equal(fs.existsSync(path.join(own.workspace.root,'a')),true);
+ const own=account(f);await own.call('mizan_write',{path:'a',content:'1'});const reset=await own.call('mizan_stop',{title:'x',reason:'y',reset_environment:true});assert.equal(reset.environment.label,'stop');assert.deepEqual(await own.call('mizan_list'),{entries:[]});assert.equal(fs.existsSync(path.join(own.workspace.root,'a')),true);
 });
 test('a command that cannot start does not use up the shell for good',{skip:windows},async t=>{
  const f=fixture(t,shell()),echo=()=>f.call('mizan_shell',{argv:['echo','ok']});
@@ -68,7 +68,7 @@ test('undo: a failed edit leaves no entry, and conversations of one account shar
 });
 test('trash survives a half-written index line',async t=>{
  const f=fixture(t);for(const name of ['a','b'])await f.call('mizan_write',{path:name,content:name});const a=await f.call('mizan_trash',{path:'a'});fs.appendFileSync(path.join(f.root,'.mizan-trash','index.jsonl'),'{"id":"to');
- const b=await f.call('mizan_trash',{path:'b'});assert.equal((await f.call('mizan_trash_list')).length,2);for(const{id}of[a,b])assert.equal((await f.call('mizan_restore',{id})).id,id);assert.deepEqual(fs.readdirSync(f.root).sort(),['.mizan-trash','a','b']);
+ const b=await f.call('mizan_trash',{path:'b'});assert.equal((await f.call('mizan_trash_list')).entries.length,2);for(const{id}of[a,b])assert.equal((await f.call('mizan_restore',{id})).id,id);assert.deepEqual(fs.readdirSync(f.root).sort(),['.mizan-trash','a','b']);
 });
 test('environments: switching clears the session, old ones can be deleted, copies keep modes and hidden files',async t=>{
  const f=fixture(t),{call,store,workspace}=account(f);fs.writeFileSync(path.join(workspace.root,'run.sh'),'x',{mode:0o755});for(const name of ['.env','node_modules/x','.git/config']){fs.mkdirSync(path.dirname(path.join(workspace.root,name)),{recursive:true});fs.writeFileSync(path.join(workspace.root,name),'x');}
@@ -133,6 +133,6 @@ test('web pages: hostile markup is handled at once and active content does not g
 test('web pages: an unusable redirect is an error, not a crash, and old encodings are read',async t=>{
  const f=fixture(t,{network:{enabled:true,allowDomains:['*']}}),request=https.request;t.after(()=>{https.request=request;});
  const reply=(statusCode,headers,body=Buffer.alloc(0))=>{https.request=(options,callback)=>{const req=new EventEmitter();req.destroy=()=>{};req.end=()=>setImmediate(()=>{const res=Object.assign(new EventEmitter(),{statusCode,headers,resume(){}});callback(res);res.emit('data',body);res.emit('end');});return req;};};
- reply(302,{location:'http://['});await assert.rejects(safeFetch(f.policy,'https://1.1.1.1/'),/invalid_redirect/);
- reply(200,{'content-type':'text/html; charset=windows-1254'},Buffer.from([0xfe,0xfd,0xf0]));assert.match(JSON.stringify(await safeFetch(f.policy,'https://1.1.1.1/')),/şığ/);
+ reply(302,{location:'http://['});await assert.rejects(fetchPage(f.policy,{url:'https://1.1.1.1/'}),/invalid_redirect/);
+ reply(200,{'content-type':'text/html; charset=windows-1254'},Buffer.from([0xfe,0xfd,0xf0]));assert.match(JSON.stringify(await fetchPage(f.policy,{url:'https://1.1.1.1/'})),/şığ/);
 });

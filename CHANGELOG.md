@@ -1,8 +1,21 @@
 # Changelog
 
-## Unreleased
+## 0.10.0 — 2026-12-23
 
-- The server image is Ubuntu 26.04 instead of Alpine and contains common command-line programs, compilers and Python packages. The npm package is unchanged.
+A few calls could use up the plan of a Claude or ChatGPT user: one web page cost up to 73,000 tokens, and the model reads every result again on each later turn. Results are now short unless more is asked for:
+
+- `mizan_fetch` returns the text of a page instead of its HTML. `links:true` adds menus and link addresses, `raw:true` returns the source, `start_index` continues a long page.
+- `mizan_read` returns at most 20,000 characters and says where to go on.
+- `mizan_shell` returns up to 8,000 characters and keeps the beginning and the end; before, the end was lost. `max_output_bytes` shows more.
+- `mizan_list`, `mizan_trash_list`, `mizan_memory` and `mizan_workspace` come in parts with `next_offset`. `mizan_list` and `mizan_trash_list` now return `{"entries":[…]}` and `mizan_memory` `{"notes":[…]}` instead of a plain list. `mizan_list` gives only names, with `/` behind folders; notes and trash come newest first.
+- `mizan_search` returns 50 matches unless `max_results` says otherwise, and shows the text around a match in a long line.
+- `mizan_fetch_html` returns at most 20,000 characters at a time and `mizan_audit_export` 4,096 bytes unless `chunk_bytes` says otherwise. `mizan_schedule` shows the result of a call only with `action:get`.
+- JSON comes without indentation, and the tool list is shorter.
+- New setting `tools.maxResultChars`: the most characters one result may have.
+
+Server image:
+
+- Ubuntu 26.04 instead of Alpine, with common command-line programs, compilers and Python packages.
 
 ## 0.9.0 — 2026-12-23
 
