@@ -55,3 +55,12 @@ Out of scope: compromised OS/account, kernel or runtime escape, malicious admini
 ## Static-only review of original `hardtools`
 
 The original repository is covered separately in [docs/STATIC-REVIEW.md](docs/STATIC-REVIEW.md). It was never executed in this review. The review is not an independent security audit and includes gaps/partial output described there.
+
+## Custom domains
+
+<!-- AI-written (Claude) -->
+
+- A hostname is routed only after its TXT record proves control. The record is checked once; remove the mapping if the domain changes hands.
+- Traffic is forwarded only while the listening process runs from inside the owner's workspace.
+- App domains are separate hostnames from the server, so apps do not share an origin with `/admin`.
+- `shell.enabled` without container isolation is not a multi-user boundary: users who can run commands may reach each other's files.
