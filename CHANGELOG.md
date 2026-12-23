@@ -2,8 +2,20 @@
 
 ## Unreleased
 
+## 0.7.1 — 2026-12-23
+
+- Fix (Fly): the server read an empty folder after the volume mount moved from `/data` to `/state`, hiding existing accounts, grants and files. It now uses `/state/state`, and logs the state directory with account and grant counts at startup.
+- Fix (Fly): the image shipped with shell and network off. The earlier open policy is back.
+- Fix (Fly): sign-in limits count per visitor, not for everyone behind the proxy.
+- Fix: a restart during sign-in no longer fails with `invalid_grant`; admin and account sessions also survive it.
+- Fix: a guard lock no longer spreads to other conversations of the same account.
+- Fix: `mizan_new_environment` with `carry_files:true` copied the workspace into itself.
+- Add `mizan_workspace` actions `environments` and `switch`. `mizan_stop` now keeps the current environment unless `reset_environment:true` is passed (behaviour change).
+- Fix: array fields with choices could not be submitted in forms.
+- Fix: image search retries when Wikimedia Commons is briefly overloaded.
+- Fix: SIGTERM no longer hangs while a client is connected; expired tokens get a `WWW-Authenticate` challenge.
 - Add `mizan config edit`: opens the policy with `code --wait` (override with `MIZAN_EDITOR`) and saves only if it validates.
-- `guard.mode` locks state-changing and data-leaking tools after untrusted content enters a session. Off by default, `external` in the Fly config.
+- `guard.mode` locks state-changing and data-leaking tools after untrusted content enters a session. Off by default.
 
 ## 0.7.0 — 2026-12-23
 

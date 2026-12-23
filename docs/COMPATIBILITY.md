@@ -42,7 +42,7 @@ The original repo's inspected OAuth code requests `read:user user:email`. Its Gi
 - Register each connector dynamically and confirm it preserves the exact callback URI through authorize and token exchange.
 - Confirm PKCE S256, state, one-use code, refresh-token rotation and logout/revocation behavior.
 - Confirm failed GitHub allowlist/email checks do not issue a code or grant.
-- Confirm each new client conversation gets an MCP session id and separate workspace; confirm token refresh continues that session.
+- Confirm each new client conversation gets its own MCP session id and opens the same account workspace; confirm token refresh continues that session.
 - Confirm a request with a session ID and a different account/token is rejected.
 - Test proxies with externally visible HTTPS, `Host`, no permissive CORS, body size limits and no token in query strings.
 - Test each real client after a protocol/API update; don't infer web behavior from stdio tests.

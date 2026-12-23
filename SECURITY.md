@@ -49,7 +49,7 @@ Out of scope: compromised OS/account, kernel or runtime escape, malicious admini
 - Keep writes, shell, networking and OAuth off until separately configured and reviewed.
 - If enabling shell, run a disposable OS sandbox outside this implementation.
 - Bind admin to `127.0.0.1`; if exposing HTTP, terminate TLS at a trusted reverse proxy, set `MIZAN_PUBLIC_URL`, enforce its own authentication/rate limits, and ensure only the proxy can reach the app.
-- The included Fly template binds the shared HTTP listener to `0.0.0.0` so Fly Proxy can reach MCP; this also makes `/admin` publicly reachable. It requires `MIZAN_ADMIN_PASSWORD` and locks policy edits, but password protection is not an upstream access gate. Put an access proxy in front of `/admin` if this exposure is not acceptable.
+- The included Fly template binds the shared HTTP listener to `0.0.0.0` so Fly Proxy can reach MCP; this also makes `/admin` publicly reachable. It requires `MIZAN_ADMIN_PASSWORD`, and but password protection is not an upstream access gate. The included policy also allows every shell command and public HTTPS host to any invited account. Put an access proxy in front of `/admin` if this exposure is not acceptable.
 - Back up workspace data and audit checkpoints. Test restoration.
 - Do not log or share OAuth callback codes, access tokens, refresh tokens or `/lc` handoff URLs if they carry a future capability.
 

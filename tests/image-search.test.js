@@ -41,3 +41,9 @@ test('Wikimedia maxlag responses are retried once with a bounded delay',async()=
  assert.equal(attempts,2);
  assert.equal(result.content.filter(x=>x.type==='text').length,2);
 });
+
+test('a briefly overloaded Commons search is retried, other API errors are not',async()=>{
+ const ok=fixture();let calls=0;const busy=code=>async(p,url,options)=>{calls++;return calls<3?{url,status:200,content_type:'application/json',bytes:10,body:JSON.stringify({error:{code}})}:ok.get(p,url,options);};
+ const result=await imageSearch(policy(),{query:'sample',previews:false},busy('cirrussearch-too-busy-error'));assert.equal(calls,3);assert.match(result.content[1].text,/Sample/);
+ calls=0;await assert.rejects(imageSearch(policy(),{query:'sample',previews:false},busy('badvalue')),/commons_search_failed:badvalue/);assert.equal(calls,1);
+});

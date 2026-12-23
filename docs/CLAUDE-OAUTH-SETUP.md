@@ -17,7 +17,7 @@ Claude's resource discovery challenge points to `/.well-known/oauth-protected-re
 - The Claude CIMD document is retrieved through a DNS-pinned HTTPS fetch with a 5-second timeout, a 64 KiB limit, and redirects refused. Validated metadata is cached for up to one hour.
 - Only Claude's published callback URI is accepted by default. Other callbacks require an exact operator-configured redirect URI.
 - Sign-in is allowed only for configured GitHub accounts; an empty allowlist does not silently become open access.
-- Each OAuth grant and MCP session is isolated by default. A different grant or session—even for the same GitHub login—gets a separate workspace.
+- Each account has its own workspace. Every grant and conversation of the same GitHub login shares it; other accounts cannot see it.
 - Unit/integration tests validate discovery metadata, CIMD checks, DCR, PKCE, callback handling, account allowlisting, and isolation. A live Claude-through-tunnel flow has not been performed; confirm the public host, reverse-proxy forwarding, GitHub callback, and account allowlist in the actual deployment.
 
 See `docs/COMPATIBILITY.md` for other client caveats and `docs/FEATURE-PARITY.md` for remaining full feature-port work.

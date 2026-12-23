@@ -9,24 +9,25 @@ import { validatePolicy } from '../src/policy.js';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const configFile = path.join(root, 'deploy', 'fly', 'config.json');
 
-test('Fly production policy is strict, writable only for workspace files, and invite-only', t => {
+test('Fly production policy keeps every workspace tool usable and registration invite-only', t => {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'mizan-fly-policy-'));
   t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
 
   const raw = JSON.parse(fs.readFileSync(configFile, 'utf8'));
   const policy = validatePolicy({ ...raw, roots: [workspace] });
 
-  assert.equal(policy.profile, 'strict');
+  assert.equal(policy.profile, 'open');
   assert.equal(policy.fs.allowWrite, true);
-  assert.equal(policy.shell.enabled, false);
-  assert.equal(policy.network.enabled, false);
+  assert.equal(policy.shell.enabled, true);
+  assert.deepEqual(policy.shell.allowCommands, ['*']);
+  assert.equal(policy.network.enabled, true);
+  assert.deepEqual(policy.network.allowDomains, ['*']);
   assert.equal(policy.session.isolateWorkspaces, true);
   assert.equal(policy.oauth.localAccounts, true);
   assert.equal(policy.oauth.signup, 'invite');
   assert.equal(policy.admin.host, '0.0.0.0');
-  assert.equal(policy.admin.lockPolicy, true);
   assert.equal(policy.audit.failClosed, true);
-  assert.equal(policy.guard.mode, 'external');
+  assert.equal(policy.guard.mode, 'off');
 });
 
 test('active Fly image includes the default policy at the configured path', () => {
@@ -35,4 +36,7 @@ test('active Fly image includes the default policy at the configured path', () =
 
   assert.match(dockerfile, /COPY deploy\/fly\/config\.json \/config\/config\.json/);
   assert.match(flyToml, /MIZAN_CONFIG\s*=\s*"\/config\/config\.json"/);
+  // Existing accounts and files are in this folder of the volume; another path starts an empty server.
+  assert.match(flyToml, /MIZAN_STATE_DIR\s*=\s*"\/state\/state"/);
+  assert.match(flyToml, /MIZAN_CLIENT_IP_HEADER\s*=\s*"fly-client-ip"/);
 });

@@ -1,14 +1,22 @@
 {
-  "profile": "strict",
-  "roots": ["/workspace"],
+  "profile": "open",
+  "roots": [
+    "/workspace"
+  ],
   "fs": {
     "allowWrite": true
   },
   "shell": {
-    "enabled": false
+    "enabled": true,
+    "allowCommands": [
+      "*"
+    ]
   },
   "network": {
-    "enabled": false
+    "enabled": true,
+    "allowDomains": [
+      "*"
+    ]
   },
   "session": {
     "isolateWorkspaces": true
@@ -19,13 +27,12 @@
   },
   "admin": {
     "host": "0.0.0.0",
-    "port": 8787,
-    "lockPolicy": true
+    "port": 8787
   },
   "audit": {
     "failClosed": true
   },
   "guard": {
-    "mode": "external"
+    "mode": "off"
   }
 }

@@ -5,7 +5,9 @@ app = "mizan-ws"
 
 [env]
   MIZAN_PUBLIC_URL = "https://mizan-ws.fly.dev"
-  MIZAN_STATE_DIR = "/state"
+  # The volume root holds a "state" folder written when it was mounted at /data. Accounts, grants and files live there.
+  MIZAN_STATE_DIR = "/state/state"
+  MIZAN_CLIENT_IP_HEADER = "fly-client-ip"
   MIZAN_CONFIG = "/config/config.json"
 
 [[mounts]]
