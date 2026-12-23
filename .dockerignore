@@ -2,6 +2,8 @@
 !package.json
 !src
 !docker-entrypoint.sh
+!deploy/
+!deploy/fly/
 # AI-written (Claude): files needed by deploy/fly/Dockerfile
 !deploy/fly/config.json
 !deploy/fly/entrypoint.sh
