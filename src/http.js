@@ -128,7 +128,10 @@ export async function startHttpServer(basePolicy,{host=basePolicy.admin.host,por
 session={sub:grant.sub,login:grant.login,grantSession:grant.session,protocol:negotiated,expires:Date.now()+basePolicy.session.ttlSeconds*1000};
     }
     // When the workspace is shared, live state is too: some clients open a new MCP session per tool call.
-    const fallback=!basePolicy.session.isolateWorkspaces||lc?'shared':sessionId||'grant-fallback',identity=basePolicy.session.isolateWorkspaces&&!lc?`${session.sub}:${session.grantSession}:${fallback}`:session.sub,engineIdentity=`${session.sub}:${session.grantSession}:${fallback}`;
+    // A workspace belongs to the authenticated account, not to a short-lived
+    // OAuth grant or MCP transport session. Keep runtime engines session-scoped,
+    // but always resolve the account's files to the same workspace.
+    const fallback=!basePolicy.session.isolateWorkspaces||lc?'shared':sessionId||'grant-fallback',identity=session.sub,engineIdentity=`${session.sub}:${session.grantSession}:${fallback}`;
     const workspace=workspaceStore.open(identity,session.sub),policy={...basePolicy,roots:[workspace.root]};
     let engine=engines.get(engineIdentity);if(engine){engine.policy=policy;engine.refreshPreferences();}else{const perAudit=new AuditLog(path.join(stateDir(),'audit','grant-'+sha(engineIdentity).slice(0,32)+'.jsonl'),basePolicy.audit);const scopedAudit={write:event=>{perAudit.write(event);audit.write({...event,scope:sha(engineIdentity).slice(0,12)});},checkpoint:()=>perAudit.checkpoint(),export:()=>perAudit.export()};engine=new ToolEngine(policy,scopedAudit,{owner:session.sub,session:fallback,shareOwner:engineIdentity,shares,shareBaseUrl:resourceBase,inputs,inputOwner:engineIdentity,inputBaseUrl:resourceBase,workspaceStore,workspaceIdentity:identity,workspaceId:workspace.id});engines.set(engineIdentity,engine);engineGrants.set(engineIdentity,session.grantSession);}
     const result=await handleJsonRpc(engine,body);if(result===null){res.writeHead(202);return res.end();}const responseHeaders={'mcp-protocol-version':session.protocol||negotiated};if(sessionId)responseHeaders['mcp-session-id']=sessionId;return json(res,200,result,responseHeaders);

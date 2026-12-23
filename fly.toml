@@ -1,0 +1,27 @@
+app = "mizan-ws"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  MIZAN_PUBLIC_URL = "https://mizan-ws.fly.dev"
+  MIZAN_STATE_DIR = "/state"
+  MIZAN_CONFIG = "/config/config.json"
+
+[[mounts]]
+  source = "mizan_state"
+  destination = "/state"
+
+[http_service]
+  internal_port = 8787
+  force_https = true
+  auto_start_machines = true
+  auto_stop_machines = "off"
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "15s"
+    interval = "30s"
+    method = "GET"
+    timeout = "5s"
+    path = "/healthz"
