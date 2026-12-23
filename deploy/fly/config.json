@@ -7,5 +7,6 @@
   "session": { "isolateWorkspaces": true },
   "oauth": { "localAccounts": true, "signup": "invite" },
   "admin": { "host": "0.0.0.0", "port": 8787 },
-  "audit": { "failClosed": true }
+  "audit": { "failClosed": true },
+  "guard": { "mode": "external" }
 }
