@@ -1,6 +1,6 @@
 # Release and migration record
 
-**Current state as of 2026-12-21:** Mizan `0.2.0` is published on npm as `latest` and released as an early-access GitHub release. The legacy `hardtools` package is deprecated across all published versions. The original `tickwarden/hardtools` README has the approved notice; that repository remains archived. Never put provider tokens in this repository or chat.
+**Historical snapshot (2026-12-21):** The statements below record the release and migration work completed at that time; they are not a live status report. The source tree has since advanced independently of published artifacts. As of 2026-12-23, `main` declares version `0.7.0`, while the latest GitHub early-access release listed is `v0.2.0`. Verify the npm registry separately with `npm view mizan-workspace-mcp version` before claiming or installing a source version. Never put provider tokens in this repository or chat.
 
 ## Mizan GitHub and version
 
@@ -22,7 +22,7 @@
 - [x] First publish attempt was rejected with E422 because package provenance required `repository.url`. After adding the exact GitHub repository metadata, the second publish succeeded. The interim staging placeholder was not treated as a release; verification waited until `0.1.0` appeared and `latest` was correct.
 - [x] Node v22.24.0 checks passed: syntax validation, **35/35 tests**, and `npm pack --dry-run`.
 
-## Mizan 0.2.0 hardening release (in progress)
+## Mizan 0.2.0 hardening release (completed)
 
 - [x] User authorized one coherent npm `0.2.0` release; registry inspection found only `0.0.0-stage` and `0.1.0`, so unpublished commits will not be reissued as fabricated historical versions.
 - [x] Central schema/policy preflight for every tool, shell-spawn guard, CLI grammar and bounded no-follow policy loading.
