@@ -1,3 +1,4 @@
+import {proxyDomain} from './domains.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -86,6 +87,8 @@ export async function startHttpServer(basePolicy,{host=basePolicy.admin.host,por
  const sweeper=setInterval(()=>{try{sweep();}catch(e){console.error(`mizan: session sweep failed: ${e.message}`);}},30_000);sweeper.unref();
  const activeMcpStreams=()=>[...mcpStreams.values()].reduce((n,set)=>n+set.size,0);
  const server=http.createServer(async(req,res)=>{
+  // AI-written (Claude): verified app domains are proxied before the server's own routes.
+  try{if(proxyDomain(basePolicy,req,res))return;}catch(e){console.error(`mizan: domain routing failed: ${e.message}`);}
   const u=new URL(req.url,'http://local.invalid'), origin=baseUrl(), expectedHost=publicUrl()?.host, resourceBase=origin||`http://${req.headers.host}`;
   if(expectedHost&&req.headers.host!==expectedHost){res.writeHead(421);return res.end('Misdirected Request');}
   if(!expectedHost&&!['127.0.0.1','localhost','[::1]'].includes((req.headers.host||'').replace(/:\d+$/,''))){res.writeHead(421);return res.end('Host not allowed');}

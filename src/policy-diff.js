@@ -13,7 +13,7 @@ export function diffPolicy(before,after,prefix=''){
  return rows;
 }
 
-const TURNS_ON=['fs.allowWrite','shell.enabled','network.enabled','oauth.localAccounts','shell.container.https'];
+const TURNS_ON=['fs.allowWrite','shell.enabled','network.enabled','oauth.localAccounts','shell.container.https','domains.enabled'];
 const TURNS_OFF=['audit.failClosed','session.isolateWorkspaces','admin.lockPolicy','oauth.requireVerifiedEmail','shell.container.enabled'];
 const GROWS=['roots','shell.allowCommands','shell.envAllow','network.allowDomains','network.ports','transfer.sources','oauth.operators','oauth.allowedLogins','oauth.allowedEmails','oauth.redirectUris','oauth.githubScopes'];
 const SHRINKS=['fs.denyRead','fs.denyWrite','fs.sensitiveGlobs','shell.denyCommands','shell.denyArgs','network.denyDomains','tools.disabled'];
