@@ -38,7 +38,8 @@
   "scripts": {
     "test": "node --test",
     "check": "for file in src/*.js tests/*.js scripts/*.js; do node --check \"$file\" || exit 1; done && node scripts/check-tools.js",
-    "verify": "npm run check && npm test && npm pack --dry-run",
-    "start": "node src/cli.js serve"
+    "verify": "npm run check && npm test && npm pack --dry-run && npm run test:package",
+    "start": "node src/cli.js serve",
+    "test:package": "node scripts/package-smoke.js"
   }
 }
