@@ -89,7 +89,8 @@ export async function startHttpServer(basePolicy,{host=basePolicy.admin.host,por
  const server=http.createServer(async(req,res)=>{
   // AI-written (Claude): verified app domains are proxied before the server's own routes.
   try{if(proxyDomain(basePolicy,req,res))return;}catch(e){console.error(`mizan: domain routing failed: ${e.message}`);}
-  const u=new URL(req.url,'http://local.invalid'), origin=baseUrl(), expectedHost=publicUrl()?.host, resourceBase=origin||`http://${req.headers.host}`;
+  let u;try{u=new URL(req.url,'http://local.invalid');}catch{res.writeHead(400);return res.end('Bad Request');}
+  const origin=baseUrl(), expectedHost=publicUrl()?.host, resourceBase=origin||`http://${req.headers.host}`;
   if(expectedHost&&req.headers.host!==expectedHost){res.writeHead(421);return res.end('Misdirected Request');}
   if(!expectedHost&&!['127.0.0.1','localhost','[::1]'].includes((req.headers.host||'').replace(/:\d+$/,''))){res.writeHead(421);return res.end('Host not allowed');}
   res.setHeader('referrer-policy',u.pathname.startsWith('/admin')?'same-origin':'no-referrer');res.setHeader('x-frame-options','DENY');
@@ -126,7 +127,8 @@ export async function startHttpServer(basePolicy,{host=basePolicy.admin.host,por
     else { // compatibility fallback for clients that omit MCP session headers
 session={sub:grant.sub,login:grant.login,grantSession:grant.session,protocol:negotiated,expires:Date.now()+basePolicy.session.ttlSeconds*1000};
     }
-    const fallback=sessionId||(lc?'lc-fallback':'grant-fallback'),identity=basePolicy.session.isolateWorkspaces&&!lc?`${session.sub}:${session.grantSession}:${fallback}`:session.sub,engineIdentity=`${session.sub}:${session.grantSession}:${fallback}`;
+    // When the workspace is shared, live state is too: some clients open a new MCP session per tool call.
+    const fallback=!basePolicy.session.isolateWorkspaces||lc?'shared':sessionId||'grant-fallback',identity=basePolicy.session.isolateWorkspaces&&!lc?`${session.sub}:${session.grantSession}:${fallback}`:session.sub,engineIdentity=`${session.sub}:${session.grantSession}:${fallback}`;
     const workspace=workspaceStore.open(identity,session.sub),policy={...basePolicy,roots:[workspace.root]};
     let engine=engines.get(engineIdentity);if(engine){engine.policy=policy;engine.refreshPreferences();}else{const perAudit=new AuditLog(path.join(stateDir(),'audit','grant-'+sha(engineIdentity).slice(0,32)+'.jsonl'),basePolicy.audit);const scopedAudit={write:event=>{perAudit.write(event);audit.write({...event,scope:sha(engineIdentity).slice(0,12)});},checkpoint:()=>perAudit.checkpoint(),export:()=>perAudit.export()};engine=new ToolEngine(policy,scopedAudit,{owner:session.sub,session:fallback,shareOwner:engineIdentity,shares,shareBaseUrl:resourceBase,inputs,inputOwner:engineIdentity,inputBaseUrl:resourceBase,workspaceStore,workspaceIdentity:identity,workspaceId:workspace.id});engines.set(engineIdentity,engine);engineGrants.set(engineIdentity,session.grantSession);}
     const result=await handleJsonRpc(engine,body);if(result===null){res.writeHead(202);return res.end();}const responseHeaders={'mcp-protocol-version':session.protocol||negotiated};if(sessionId)responseHeaders['mcp-session-id']=sessionId;return json(res,200,result,responseHeaders);

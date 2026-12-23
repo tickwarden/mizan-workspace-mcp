@@ -1,4 +1,4 @@
-import {safeFetchRaw} from './net-safe.js';
+import {safeFetchRaw,domainAllowed} from './net-safe.js';
 
 const API='https://commons.wikimedia.org/w/api.php';
 const THUMB_HOSTS=new Set(['upload.wikimedia.org','thumb.wikimedia.org']);
@@ -19,7 +19,7 @@ export function thumbnailOK(bytes,mime){
 function hostCheck(url,hosts){if(url.protocol!=='https:'||url.port||url.username||url.password||!hosts.has(url.hostname.toLowerCase()))throw new Error('image_host_not_allowed');}
 const FABRIC={source:'https://fabricmc.net/',image:'https://fabricmc.net/assets/logo.png',width:52,height:56};
 function logoIntent(query){const words=new Set(query.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]),logos=['logo','logos','logosu','icon','ikonu','simge'],context=['mod','modu','modloader','loader','minecraft','fabric','fabricmc'];if(!logos.some(x=>words.has(x))||!context.some(x=>words.has(x)))return null;const known=new Set([...logos,...context,'official','resmi','resmî','mc']);return words.has('fabric')||words.has('fabricmc')?[...words].every(x=>known.has(x))?'fabric':'unknown':'unknown';}
-function policyAllowsHost(policy,host){const matches=(raw)=>{const d=String(raw).toLowerCase().replace(/^\*\./,'').replace(/\.$/,'');return host===d||host.endsWith(`.${d}`);};return policy.network.allowDomains.some(matches)&&!policy.network.denyDomains.some(matches);}
+function policyAllowsHost(policy,host){return domainAllowed(host,policy.network.allowDomains)&&!domainAllowed(host,policy.network.denyDomains);}
 function pageMetadata(row){const info=row?.imageinfo?.[0],w=info?.width,h=info?.height;if(!Number.isSafeInteger(row?.pageid)||row.pageid<=0||!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<1||h<1||typeof info?.mime!=='string'||!/^image\/(?:jpeg|png|webp)$/.test(info.mime))return null;
  return {title:clean(row.title),width:w,height:h,mime_type:info.mime,artist:clean(info.extmetadata?.Artist?.value)||null,license:clean(info.extmetadata?.LicenseShortName?.value)||null,source:`https://commons.wikimedia.org/?curid=${row.pageid}`,thumbnail:typeof info.thumburl==='string'?info.thumburl:null};}
 

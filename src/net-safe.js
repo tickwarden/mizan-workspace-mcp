@@ -27,6 +27,7 @@ function safeAddress(address) {
 
 export function domainAllowed(host, domains) {
   return domains.some(raw => {
+    if (raw === '*') return true;
     const domain = raw.toLowerCase().replace(/^\*\./, '').replace(/\.$/, '');
     return host === domain || host.endsWith(`.${domain}`);
   });
