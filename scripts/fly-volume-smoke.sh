@@ -14,7 +14,7 @@ trap cleanup EXIT
 
 docker volume create "$volume" >/dev/null
 # Match a freshly provisioned Fly volume: the mount root is owned by root.
-docker run --rm --volume "$volume:/state" node:22-alpine chown root:root /state
+docker run --rm --user 0:0 --volume "$volume:/state" node:22-alpine sh -c 'mkdir -p /state && chown root:root /state'
 
 docker run --detach --name "$container" \
   --volume "$volume:/state" \
