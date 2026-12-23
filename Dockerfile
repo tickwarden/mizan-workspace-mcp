@@ -3,6 +3,7 @@ FROM node:22-alpine
 WORKDIR /app
 COPY package.json ./
 COPY src ./src
+COPY deploy/fly/config.json /config/config.json
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
 RUN chmod 755 ./docker-entrypoint.sh
 RUN mkdir -p /state /workspace /config && chown node:node /state /workspace /config

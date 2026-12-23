@@ -184,6 +184,10 @@ With `oauth.localAccounts: true`, `/account` lets a user see the personal URL, t
 
 Set `oauth.localAccounts: true`, then `mizan account invite` (the user registers on the sign-in page) or `printf '%s' "$PW" | mizan account add NAME`. Removing an account or changing its password ends its sessions.
 
+### Fly.io production defaults
+
+The active Fly image copies `deploy/fly/config.json` to `/config/config.json`; a `MIZAN_CONFIG_JSON` secret is optional, not required for startup. The included policy uses the strict profile, permits workspace file writes, disables shell and outbound network access, isolates workspaces, enables invite-only local accounts, and fails closed if audit logging fails. The existing Fly `MIZAN_ADMIN_PASSWORD` secret protects `/admin`; `MIZAN_PUBLIC_URL` is configured in the root `fly.toml`. After deployment, sign in at `/admin` and create an invite for the first local account. The admin UI is reachable through the public Fly hostname over HTTPS, but password protection is not an upstream access gate; add a trusted access proxy if your deployment requires one. See [deploy/fly/README.md](deploy/fly/README.md).
+
 ### Shell rules and undo
 
 Shell rules match argument by argument, `*` and `?` work inside one argument, and deny wins over allow. The undo journal holds earlier file contents unencrypted under the state directory; set `fs.persistUndo: false` to keep it in memory.
@@ -227,7 +231,7 @@ The runtime currently permits `read:user`, `user:email`, `read:org`, `repo`, and
 
 ## Known limits
 
-Mizan still does not provide a production-grade OS/container sandbox, durable undo/scheduler state, stdio workspace inventory/adoption, or local account provisioning. HTTP GET/SSE support is keepalive-only; server-initiated notifications and streamed tool responses are not implemented. Transfer sources remain explicit operator allowlists. Interactive forms are HTTP-only and memory-only, expiring on restart. HTTP file shares persist locally but are unencrypted; stdio shares remain memory-only. Workspace backups also persist unencrypted; protect the state directory and test restoration. Local `/lc` is informational, not the original project's local-account connector.
+Mizan still does not provide a production-grade OS/container sandbox, durable undo/scheduler state, or stdio workspace inventory/adoption. HTTP GET/SSE support is keepalive-only; server-initiated notifications and streamed tool responses are not implemented. Transfer sources remain explicit operator allowlists. Interactive forms are HTTP-only and memory-only, expiring on restart. HTTP file shares persist locally but are unencrypted; stdio shares remain memory-only. Workspace backups also persist unencrypted; protect the state directory and test restoration. Local `/lc` is informational, not the original project's local-account connector.
 
 See [SECURITY.md](SECURITY.md), [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md), and [docs/STATIC-REVIEW.md](docs/STATIC-REVIEW.md).
 

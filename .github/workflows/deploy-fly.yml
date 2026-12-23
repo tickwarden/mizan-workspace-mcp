@@ -6,12 +6,12 @@ on:
     branches: [main]
     paths:
       - 'src/**'
+      - 'deploy/fly/config.json'
       - 'package.json'
       - '.dockerignore'
       - 'Dockerfile'
       - 'docker-entrypoint.sh'
       - 'fly.toml'
-      - '.github/workflows/deploy-fly.yml'
 
 permissions:
   contents: read
@@ -45,10 +45,27 @@ jobs:
       - name: Verify source, tests, and package contents before deployment
         run: npm run verify
 
+      - name: Build and validate the Fly production image
+        run: |
+          docker build -t mizan-fly-smoke .
+          docker run --rm --entrypoint node mizan-fly-smoke src/cli.js check /config/config.json
+
       - name: Install flyctl
         uses: superfly/flyctl-actions/setup-flyctl@bbcd1a56a152a17ba6a0f72011ea586b7364cbaa # pinned, verified upstream commit
         with:
           version: 0.5.40
+
+      - name: Verify required Fly secret is present
+        shell: bash
+        run: |
+          set -euo pipefail
+          secrets="$(flyctl secrets list --app mizan-ws)"
+          if ! grep -Fq 'MIZAN_ADMIN_PASSWORD' <<< "$secrets"; then
+            echo '::error::Missing required Fly secret: MIZAN_ADMIN_PASSWORD'
+            exit 1
+          fi
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
 
       - name: Deploy
         run: flyctl deploy --remote-only --config fly.toml
@@ -85,3 +102,24 @@ jobs:
           done
           echo '::error::Production health check did not pass within 120 seconds.'
           exit 1
+
+      - name: Smoke test MCP authentication and OAuth discovery
+        env:
+          MIZAN_PUBLIC_URL: https://mizan-ws.fly.dev
+        shell: bash
+        run: |
+          set -euo pipefail
+          body_file="$(mktemp)"
+          trap 'rm -f "$body_file"' EXIT
+          status="$(curl --connect-timeout 5 --max-time 8 --silent --show-error --output "$body_file" --write-out '%{http_code}' -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"mizan-deploy-smoke","version":"1"}}}' "$MIZAN_PUBLIC_URL/mcp")"
+          body="$(cat "$body_file")"
+          if [[ "$status" != "401" ]] || ! grep -Fq '"invalid_token"' <<< "$body"; then
+            echo "::error::The MCP endpoint did not enforce bearer authentication as expected."
+            echo "$body"
+            exit 1
+          fi
+          resource="$(curl --connect-timeout 5 --max-time 8 --fail --silent --show-error "$MIZAN_PUBLIC_URL/.well-known/oauth-protected-resource/mcp")"
+          printf '%s' "$resource" | node -e 'const d=JSON.parse(require("node:fs").readFileSync(0,"utf8")); const base=process.argv[1]; if(d.resource!==base+"/mcp"||!d.authorization_servers?.includes(base)||!d.bearer_methods_supported?.includes("header"))process.exit(1);' "$MIZAN_PUBLIC_URL"
+          authorization="$(curl --connect-timeout 5 --max-time 8 --fail --silent --show-error "$MIZAN_PUBLIC_URL/.well-known/oauth-authorization-server")"
+          printf '%s' "$authorization" | node -e 'const d=JSON.parse(require("node:fs").readFileSync(0,"utf8")); const base=process.argv[1]; if(d.issuer!==base||d.authorization_endpoint!==base+"/oauth/authorize"||d.token_endpoint!==base+"/token"||d.device_authorization_endpoint!==base+"/device_authorization")process.exit(1);' "$MIZAN_PUBLIC_URL"
+          echo "MCP authentication and OAuth discovery smoke tests passed."
