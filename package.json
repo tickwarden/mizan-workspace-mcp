@@ -1,8 +1,8 @@
 {
   "name": "mizan-workspace-mcp",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "private": true,
-  "description": "Policy-first MCP workspace server with admin console, OAuth gateway and CLI",
+  "description": "MCP workspace server: give Claude or ChatGPT a folder with files, shell, web access and backups. One command to publish.",
   "repository": {
     "type": "git",
     "url": "https://github.com/tickwarden/mizan-workspace-mcp"
@@ -20,16 +20,11 @@
   },
   "files": [
     "src/",
-    "tests/",
-    "scripts/",
     ".claude-plugin/",
     "README.md",
     "CHANGELOG.md",
     "SECURITY.md",
     "CREDITS.md",
-    "docs/CLAUDE-OAUTH-SETUP.md",
-    "docs/COMPATIBILITY.md",
-    "docs/FEATURE-PARITY.md",
     "mizan.config.example.json"
   ],
   "bin": {

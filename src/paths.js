@@ -60,17 +60,29 @@ export function resolveSafe(policy,input,{write=false,allowMissing=false,allowRo
   }
   return {root,absolute,relative};
 }
-export function readRegular(file,maxBytes) {
-  const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));
-  try{const s=fs.fstatSync(fd);if(!s.isFile()||s.nlink!==1)throw new Error('regular_single_link_file_required');if(s.size>maxBytes)throw new Error('file_too_large');return fs.readFileSync(fd);}finally{fs.closeSync(fd);}
+// The path checks above and the file operation are separate steps. A command running in the workspace could swap a
+// folder for a symlink in between. On Linux the opened descriptor tells where it really points.
+const PROC=process.platform==='linux'&&fs.existsSync('/proc/self/fd');
+export function assertInside(fd,root){if(PROC&&!within(fs.realpathSync(root),fs.readlinkSync(`/proc/self/fd/${fd}`)))throw new Error('path_changed_during_operation');}
+/** Runs a synchronous operation on `absolute` through its opened and verified parent folder. */
+export function pinned(root,absolute,operation){
+  if(!PROC||!root)return operation(absolute);
+  const fd=fs.openSync(path.dirname(absolute),fs.constants.O_RDONLY|fs.constants.O_DIRECTORY);
+  try{assertInside(fd,root);return operation(`/proc/self/fd/${fd}/${path.basename(absolute)}`);}finally{fs.closeSync(fd);}
+}
+export function readRegular(file,maxBytes,root=null) {
+  const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0)|(fs.constants.O_NONBLOCK??0));
+  try{if(root)assertInside(fd,root);const s=fs.fstatSync(fd);if(!s.isFile()||s.nlink!==1)throw new Error('regular_single_link_file_required');if(s.size>maxBytes)throw new Error('file_too_large');return fs.readFileSync(fd);}finally{fs.closeSync(fd);}
 }
 // AI-assisted fix (Claude): replacing a file keeps its permissions (an edited script stays executable).
-export function atomicWrite(file,data,{overwrite=false,mode}={}) {
+export function atomicWrite(target,data,{overwrite=false,mode,root=null}={}) {
+  return pinned(root,target,file=>{
   if(mode===undefined){mode=0o600;if(overwrite)try{mode=fs.statSync(file).mode&0o777;}catch(e){if(e.code!=='ENOENT')throw e;}}
   const dir=path.dirname(file),tmp=path.join(dir,`.mizan-${process.pid}-${crypto.randomBytes(8).toString('hex')}.tmp`);let fd;
   try{fd=fs.openSync(tmp,fs.constants.O_WRONLY|fs.constants.O_CREAT|fs.constants.O_EXCL|(fs.constants.O_NOFOLLOW??0),mode);fs.fchmodSync(fd,mode);fs.writeFileSync(fd,data);fs.fsyncSync(fd);fs.closeSync(fd);fd=undefined;
     if(overwrite)fs.renameSync(tmp,file);else{fs.linkSync(tmp,file);fs.unlinkSync(tmp);}
     try{const d=fs.openSync(dir,fs.constants.O_RDONLY);fs.fsyncSync(d);fs.closeSync(d);}catch{}
   }finally{if(fd!==undefined)fs.closeSync(fd);try{fs.unlinkSync(tmp);}catch{}}
+  });
 }
 export const sha256=data=>crypto.createHash('sha256').update(data).digest('hex');

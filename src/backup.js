@@ -1,221 +1,336 @@
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { atomicWrite, isDeniedPath, isSensitivePath, readRegular, relativeFor, resolveSafe, sha256 } from './paths.js';
+import { assertInside, isDeniedPath, readRegular, sha256 } from './paths.js';
 
-const MAX_BACKUPS = 16;
-const MAX_FILES = 5_000;
-const MAX_FILE_BYTES = 8 * 1024 * 1024;
-const MAX_TOTAL_BYTES = 64 * 1024 * 1024;
+/**
+ * Workspace snapshots.
+ *
+ * Layout per account: `<id>/manifest.json` (signed) plus `objects/<sha256>`. File contents are stored once, so a
+ * second backup of the same workspace costs only what changed. Format 1 snapshots (0.7.1 and older), which kept
+ * their own copies in `<id>/data`, can still be listed, verified, restored and deleted.
+ */
+export const LIMITS = Object.freeze({ backups: 16, entries: 50_000, bytes: 512 * 1024 * 1024 });
+const DISK_RESERVE = 32 * 1024 * 1024;
+const IN_MEMORY = 1024 * 1024;
+const GC_AGE_MS = 10 * 60_000;
+const MANIFEST_BYTES = 32 * 1024 * 1024;
 const ID_RE = /^[a-f0-9]{32}$/;
+const HASH_RE = /^[a-f0-9]{64}$/;
+const DEPENDENCIES = new Set(['node_modules', '.venv', 'venv', '__pycache__']);
+const READ = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
+const ownerHash = owner => sha256(Buffer.from(String(owner))).slice(0, 32);
+const rootHash = root => sha256(Buffer.from(path.resolve(root)));
 const within = (root, target) => {
   const rel = path.relative(root, target);
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 };
-const ownerHash = owner => sha256(Buffer.from(String(owner))).slice(0, 32);
-const rootHash = root => sha256(Buffer.from(path.resolve(root)));
+const mb = bytes => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+const sample = rows => rows.slice(0, 50);
+
+// Backups, restores and clean-up of one account never overlap inside this process.
+const queues = new Map();
+function serial(key, work) {
+  const run = (queues.get(key) ?? Promise.resolve()).then(work, work);
+  const settled = run.catch(() => {});
+  queues.set(key, settled);
+  settled.then(() => { if (queues.get(key) === settled) queues.delete(key); });
+  return run;
+}
+async function eachLimit(items, limit, work) {
+  let next = 0, failure = null;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length && !failure) {
+      const index = next++;
+      try { await work(items[index], index); } catch (error) { failure ??= error; }
+    }
+  }));
+  if (failure) throw failure;
+}
 
 function privateDirectory(dir) {
-  const absolute = path.resolve(dir);
-  const parsed = path.parse(absolute);
-  let cursor = parsed.root;
-  for (const part of absolute.slice(parsed.root.length).split(path.sep).filter(Boolean)) {
-    cursor = path.join(cursor, part);
-    try {
-      const st = fs.lstatSync(cursor);
-      if (!st.isDirectory() || st.isSymbolicLink()) throw new Error('backup_directory_unsafe');
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-      fs.mkdirSync(cursor, { mode: 0o700 });
-    }
-  }
-  fs.chmodSync(absolute, 0o700);
-  return absolute;
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const st = fs.lstatSync(dir);
+  if (!st.isDirectory() || st.isSymbolicLink()) throw new Error('backup_directory_unsafe');
+  fs.chmodSync(dir, 0o700);
+  return dir;
 }
-
-function safeFilePath(relative) {
-  if (typeof relative !== 'string' || !relative || relative.includes('\\') || relative.includes('\0') || path.posix.isAbsolute(relative)) return false;
-  const parts = relative.split('/');
-  return parts.every(part => part && part !== '.' && part !== '..') && !isSensitivePath(relative);
+function safeRelative(value) {
+  if (typeof value !== 'string' || !value || value.includes('\\') || value.includes('\0') || value.startsWith('/')) return false;
+  const parts = value.split('/');
+  return parts.every(part => part && part !== '.' && part !== '..') && !parts.includes('.mizan-trash');
 }
-
 function signingKey(ownerDir) {
   const file = path.join(ownerDir, '.signing-key');
-  try {
-    const st = fs.lstatSync(file);
-    if (!st.isFile() || st.isSymbolicLink() || st.nlink !== 1 || st.size !== 32) throw new Error('backup_signing_key_unsafe');
-    fs.chmodSync(file, 0o600);
-    return readRegular(file, 32);
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
-  const key = crypto.randomBytes(32);
-  try { fs.writeFileSync(file, key, { flag: 'wx', mode: 0o600 }); }
-  catch (error) { if (error.code !== 'EEXIST') throw error; return signingKey(ownerDir); }
+  try { fs.writeFileSync(file, crypto.randomBytes(32), { flag: 'wx', mode: 0o600 }); }
+  catch (error) { if (error.code !== 'EEXIST') throw error; }
+  const key = readRegular(file, 32);
+  if (key.length !== 32) throw new Error('backup_signing_key_unsafe');
   return key;
 }
-
-function signature(key, manifest) {
-  return crypto.createHmac('sha256', key).update(JSON.stringify(manifest)).digest('hex');
-}
+const signature = (key, manifest) => crypto.createHmac('sha256', key).update(JSON.stringify(manifest)).digest('hex');
 function writeExclusive(file, bytes) {
   const fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW ?? 0), 0o600);
   try { fs.writeFileSync(fd, bytes); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
 }
-function ensureSafeParents(policy, root, relative) {
-  let cursor = root;
-  for (const part of relative.split('/').slice(0, -1)) {
-    cursor = path.join(cursor, part);
-    try { fs.mkdirSync(cursor, { mode: 0o700 }); } catch (error) { if (error.code !== 'EEXIST') throw error; }
-    const st = fs.lstatSync(cursor);
-    if (!st.isDirectory() || st.isSymbolicLink()) throw new Error('restore_parent_unsafe');
-    resolveSafe(policy, cursor, { write: true, allowMissing: true, allowRoot: true });
-  }
-}
-
-function validateManifest(ownerDir, id, owner, { withContents = true } = {}) {
-  if (typeof id !== 'string' || !ID_RE.test(id)) throw new Error('invalid_backup_id');
-  const dir = path.join(ownerDir, id);
-  const dirStat = fs.lstatSync(dir);
-  if (!dirStat.isDirectory() || dirStat.isSymbolicLink()) throw new Error('backup_snapshot_unsafe');
-  const manifestBytes = readRegular(path.join(dir, 'manifest.json'), 2 * 1024 * 1024);
-  const macBytes = readRegular(path.join(dir, 'manifest.mac'), 128);
-  let manifest;
-  try { manifest = JSON.parse(manifestBytes.toString('utf8')); } catch { throw new Error('backup_manifest_invalid'); }
-  const key = signingKey(ownerDir);
-  const expected = Buffer.from(signature(key, manifest));
-  const actual = Buffer.from(macBytes.toString('ascii').trim());
-  if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) throw new Error('backup_manifest_signature_invalid');
-  if (manifest.format !== 1 || manifest.id !== id || manifest.owner_hash !== ownerHash(owner) || !Array.isArray(manifest.files) || !Number.isSafeInteger(manifest.bytes) || manifest.bytes < 0 || manifest.bytes > MAX_TOTAL_BYTES || manifest.files.length > MAX_FILES) throw new Error('backup_manifest_invalid');
-  if (!/^[a-f0-9]{64}$/.test(manifest.root_hash) || typeof manifest.created_at !== 'string' || !Number.isFinite(Date.parse(manifest.created_at))) throw new Error('backup_manifest_invalid');
-  const dataDir = path.join(dir, 'data');
-  const dataStat = fs.lstatSync(dataDir);
-  if (!dataStat.isDirectory() || dataStat.isSymbolicLink()) throw new Error('backup_data_directory_unsafe');
-  const seen = new Set(); let total = 0;
-  for (let index = 0; index < manifest.files.length; index++) {
-    const row = manifest.files[index];
-    if (!row || !safeFilePath(row.path) || seen.has(row.path) || row.object !== `${String(index).padStart(6, '0')}.bin` || !Number.isSafeInteger(row.size) || row.size < 0 || row.size > MAX_FILE_BYTES || !/^[a-f0-9]{64}$/.test(row.sha256)) throw new Error('backup_manifest_invalid');
-    seen.add(row.path); total += row.size;
-    if (total > MAX_TOTAL_BYTES) throw new Error('backup_manifest_invalid');
-    if (withContents) {
-      const bytes = readRegular(path.join(dir, 'data', row.object), MAX_FILE_BYTES);
-      if (bytes.length !== row.size || sha256(bytes) !== row.sha256) throw new Error(`backup_content_hash_mismatch:${row.path}`);
-    }
-  }
-  if (total !== manifest.bytes) throw new Error('backup_manifest_invalid');
-  return { dir, manifest };
+async function hashFile(file) {
+  const hash = crypto.createHash('sha256'); let size = 0;
+  for await (const chunk of fs.createReadStream(file, { flags: READ })) { hash.update(chunk); size += chunk.length; }
+  return { sha256: hash.digest('hex'), size };
 }
 
 export class WorkspaceBackups {
-  constructor(stateDir, owner, workspaceRoots = []) {
+  constructor(stateDir, owner, workspaceRoots = [], limits = {}) {
     this.base = path.join(path.resolve(stateDir), 'backups');
     this.workspaceRoots = [...workspaceRoots];
     this.owner = String(owner);
     this.ownerDir = path.join(this.base, ownerHash(owner));
+    this.objects = path.join(this.ownerDir, 'objects');
+    this.limits = { ...LIMITS, ...limits };
   }
 
   _prepare(roots) {
     for (const root of new Set([...this.workspaceRoots, ...roots])) if (within(root, this.base) || within(this.base, root)) throw new Error('backup_state_must_not_overlap_workspace');
-    privateDirectory(this.base);
-    privateDirectory(this.ownerDir);
-    return this.ownerDir;
+    for (const dir of [this.base, this.ownerDir, this.objects]) privateDirectory(dir);
+  }
+  _ids() { return fs.readdirSync(this.ownerDir, { withFileTypes: true }).filter(x => x.isDirectory() && ID_RE.test(x.name)).map(x => x.name); }
+  _objectFile(id, row) { return row.object ? path.join(this.ownerDir, id, 'data', row.object) : path.join(this.objects, row.sha256); }
+
+  _manifest(id) {
+    if (typeof id !== 'string' || !ID_RE.test(id)) throw new Error('invalid_backup_id');
+    const dir = path.join(this.ownerDir, id);
+    let st; try { st = fs.lstatSync(dir); } catch (error) { throw error.code === 'ENOENT' ? new Error('backup_not_found') : error; }
+    if (!st.isDirectory()) throw new Error('backup_snapshot_unsafe');
+    let manifest;
+    try { manifest = JSON.parse(readRegular(path.join(dir, 'manifest.json'), MANIFEST_BYTES).toString('utf8')); } catch { throw new Error('backup_manifest_invalid'); }
+    const expected = Buffer.from(signature(signingKey(this.ownerDir), manifest)), actual = Buffer.from(readRegular(path.join(dir, 'manifest.mac'), 128).toString('ascii').trim());
+    if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) throw new Error('backup_manifest_signature_invalid');
+    const seen = new Set(), unique = row => { if (!row || !safeRelative(row.path) || seen.has(row.path)) return false; seen.add(row.path); return true; };
+    const validMode = row => row.mode === undefined || (Number.isInteger(row.mode) && row.mode >= 0 && row.mode <= 0o777);
+    const fileOk = (row, index) => unique(row) && validMode(row) && Number.isSafeInteger(row.size) && row.size >= 0 && HASH_RE.test(row.sha256)
+      && (manifest.format === 1 ? row.object === `${String(index).padStart(6, '0')}.bin` : row.object === undefined);
+    const ok = [1, 2].includes(manifest.format) && manifest.id === id && manifest.owner_hash === ownerHash(this.owner) && HASH_RE.test(manifest.root_hash)
+      && Number.isFinite(Date.parse(manifest.created_at)) && Array.isArray(manifest.files) && manifest.files.every(fileOk)
+      && (manifest.dirs ?? []).every(row => unique(row) && validMode(row)) && (manifest.links ?? []).every(row => unique(row) && typeof row.target === 'string' && row.target)
+      && manifest.files.reduce((n, row) => n + row.size, 0) === manifest.bytes;
+    if (!ok) throw new Error('backup_manifest_invalid');
+    return { dirs: [], links: [], kind: 'manual', ...manifest };
   }
 
   list(roots) {
-    const ownerDir = this._prepare(roots);
-    return fs.readdirSync(ownerDir, { withFileTypes: true })
-      .filter(entry => entry.isDirectory() && ID_RE.test(entry.name))
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .map(entry => {
-        try {
-          const { manifest } = validateManifest(ownerDir, entry.name, this.owner, { withContents: false });
-          return { backup_id: entry.name, created_at: manifest.created_at, files: manifest.files.length, bytes: manifest.bytes, manifest_valid: true, content_checked: false };
-        } catch { return { backup_id: entry.name, manifest_valid: false }; }
-      });
+    this._prepare(roots);
+    return this._ids().map(id => {
+      try { const m = this._manifest(id); return { backup_id: id, created_at: m.created_at, kind: m.kind, files: m.files.length, bytes: m.bytes, manifest_valid: true }; }
+      catch (error) { return { backup_id: id, manifest_valid: false, error: error.message }; }
+    }).sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')));
   }
 
-  create(policy, root = policy.roots[0]) {
-    if (!policy.fs.allowWrite) throw new Error('write_disabled');
-    if (!policy.roots.includes(root)) throw new Error('root_must_match_configured_root');
-    const ownerDir = this._prepare(policy.roots);
-    const existing = fs.readdirSync(ownerDir, { withFileTypes: true }).filter(x => x.isDirectory() && ID_RE.test(x.name));
-    if (existing.length >= MAX_BACKUPS) throw new Error('backup_limit_reached');
-    const id = crypto.randomBytes(16).toString('hex');
-    const temp = path.join(ownerDir, `.tmp-${id}`);
+  /** Collects what to save. `only` limits the snapshot to those relative paths. */
+  async _scan(policy, root, { includeDependencies, only }) {
+    const files = [], dirs = [], links = [], skipped = [], parents = new Set(); let seen = 0;
+    for (const relative of only ?? []) for (let at = relative.indexOf('/'); at > 0; at = relative.indexOf('/', at + 1)) parents.add(relative.slice(0, at));
+    const stack = [''];
+    while (stack.length) {
+      const base = stack.pop();
+      const entries = await fsp.readdir(path.join(root, base), { withFileTypes: true });
+      for (const entry of entries) {
+        const relative = base ? `${base}/${entry.name}` : entry.name;
+        if (relative === '.mizan-trash') continue;
+        if (only && !only.has(relative) && !parents.has(relative)) continue;
+        if (++seen > this.limits.entries) throw new Error(`backup_too_many_files: more than ${this.limits.entries} entries; delete or move generated folders first`);
+        if (isDeniedPath(policy, relative, false)) { skipped.push({ path: relative, reason: 'blocked by policy' }); continue; }
+        if (!safeRelative(relative)) { skipped.push({ path: relative, reason: 'unsupported file name' }); continue; }
+        let st; try { st = await fsp.lstat(path.join(root, relative)); } catch { continue; }
+        const mode = st.mode & 0o777;
+        if (st.isSymbolicLink()) { try { links.push({ path: relative, target: await fsp.readlink(path.join(root, relative)) }); } catch { /* removed meanwhile */ } }
+        else if (st.isDirectory()) {
+          if (!only && !includeDependencies && DEPENDENCIES.has(entry.name)) { skipped.push({ path: relative, reason: 'dependency folder; reinstall it, or pass include_dependencies:true' }); continue; }
+          if (!only) dirs.push({ path: relative, mode });
+          stack.push(relative);
+        } else if (st.isFile()) files.push({ path: relative, mode, expected: st.size });
+        else skipped.push({ path: relative, reason: 'not a regular file' });
+      }
+    }
+    const bytes = files.reduce((n, x) => n + x.expected, 0);
+    if (bytes > this.limits.bytes) throw new Error(`backup_too_large: the workspace holds ${mb(bytes)}, the limit is ${mb(this.limits.bytes)}`);
+    return { files, dirs, links, skipped };
+  }
+
+  async _store(root, relative, disk) {
+    const file = path.join(root, relative), handle = await fsp.open(file, READ), temp = path.join(this.objects, `.tmp-${crypto.randomBytes(12).toString('hex')}`);
+    try {
+      assertInside(handle.fd, root);
+      const st = await handle.stat();
+      if (!st.isFile()) throw new Error('backup_source_changed');
+      const keep = async (digest, size, place) => {
+        const target = path.join(this.objects, digest);
+        // Reuse a stored content only while it is intact; otherwise the damage would spread into the new backup.
+        try { if ((await hashFile(target)).sha256 === digest) { const now = new Date(); await fsp.utimes(target, now, now); return; } } catch (error) { if (error.code !== 'ENOENT') throw error; }
+        await place(target); disk.free -= size;
+      };
+      const room = size => { if (size > disk.free - DISK_RESERVE) throw new Error(`backup_disk_full: ${mb(Math.max(0, disk.free))} free, ${mb(size)} needed for ${relative}`); };
+      if (st.size <= IN_MEMORY) {
+        const bytes = await handle.readFile(), digest = sha256(bytes);
+        await keep(digest, bytes.length, async target => { room(bytes.length); await fsp.writeFile(temp, bytes, { flag: 'wx', mode: 0o600, flush: true }); await fsp.rename(temp, target); });
+        return { size: bytes.length, sha256: digest };
+      }
+      room(st.size);
+      const hash = crypto.createHash('sha256'); let size = 0;
+      const output = await fsp.open(temp, 'wx', 0o600);
+      try {
+        for await (const chunk of handle.createReadStream({ autoClose: false, end: this.limits.bytes })) { hash.update(chunk); size += chunk.length; await output.writeFile(chunk); }
+        await output.sync();
+      } finally { await output.close(); }
+      const digest = hash.digest('hex');
+      await keep(digest, size, target => fsp.rename(temp, target));
+      return { size, sha256: digest };
+    } finally { await handle.close(); await fsp.rm(temp, { force: true }); }
+  }
+
+  async _create(policy, root, { includeDependencies = false, only = null, kind = 'manual', protect = [] } = {}) {
+    const { files, dirs, links, skipped } = await this._scan(policy, root, { includeDependencies, only });
+    if (!files.length && !links.length) throw new Error('workspace_is_empty: there is nothing to back up');
+    const space = await fsp.statfs(this.ownerDir), disk = { free: space.bavail * space.bsize }, rows = [];
+    await eachLimit(files, 8, async ({ path: relative, mode }, index) => {
+      try { rows[index] = { path: relative, mode, ...await this._store(root, relative, disk) }; }
+      catch (error) {
+        if (error.code === 'ENOENT' || error.code === 'ELOOP') return; // deleted or replaced while the backup ran
+        if (error.code === 'EACCES' || error.code === 'EPERM') { skipped.push({ path: relative, reason: 'not readable' }); return; }
+        throw error;
+      }
+    });
+    const saved = rows.filter(Boolean), bytes = saved.reduce((n, row) => n + row.size, 0), id = crypto.randomBytes(16).toString('hex');
+    const manifest = { format: 2, id, kind, owner_hash: ownerHash(this.owner), root_hash: rootHash(root), created_at: new Date().toISOString(), files: saved, dirs, links, bytes };
+    const temp = path.join(this.ownerDir, `.tmp-${id}`);
     fs.mkdirSync(temp, { mode: 0o700 });
     try {
-      const dataDir = path.join(temp, 'data');
-      fs.mkdirSync(dataDir, { mode: 0o700 });
-      const rows = []; let total = 0, inspected = 0;
-      const stack = [root];
-      while (stack.length) {
-        const dir = stack.pop();
-        const safeDir = resolveSafe(policy, dir, { allowRoot: true });
-        const dirStat = fs.lstatSync(safeDir.absolute);
-        if (!dirStat.isDirectory() || dirStat.isSymbolicLink()) throw new Error('backup_source_directory_unsafe');
-        const entries = fs.readdirSync(safeDir.absolute, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
-        for (const entry of entries) {
-          if (++inspected > Math.min(MAX_FILES, policy.fs.maxEntries)) throw new Error('backup_entry_limit_exceeded');
-          const absolute = path.join(dir, entry.name);
-          const relative = relativeFor(root, absolute);
-          if (entry.isSymbolicLink() || relative.split('/').some(part => part === '.mizan-trash') || isSensitivePath(relative) || isDeniedPath(policy, relative, false)) continue;
-          if (entry.isDirectory()) { stack.push(absolute); continue; }
-          if (!entry.isFile()) continue;
-          if (rows.length >= Math.min(MAX_FILES, policy.fs.maxEntries)) throw new Error('backup_file_limit_exceeded');
-          const safe = resolveSafe(policy, absolute, { allowRoot: true });
-          const sourceStat = fs.lstatSync(safe.absolute);
-          if (!sourceStat.isFile() || sourceStat.isSymbolicLink() || sourceStat.nlink !== 1) continue;
-          const bytes = readRegular(safe.absolute, MAX_FILE_BYTES);
-          total += bytes.length;
-          if (total > MAX_TOTAL_BYTES) throw new Error('backup_size_limit_exceeded');
-          const object = `${String(rows.length).padStart(6, '0')}.bin`;
-          writeExclusive(path.join(dataDir, object), bytes);
-          rows.push({ path: relative, size: bytes.length, sha256: sha256(bytes), object });
-        }
-      }
-      const manifest = { format: 1, id, owner_hash: ownerHash(this.owner), root_hash: rootHash(root), created_at: new Date().toISOString(), files: rows, bytes: total };
-      const key = signingKey(ownerDir);
       writeExclusive(path.join(temp, 'manifest.json'), Buffer.from(JSON.stringify(manifest) + '\n'));
-      writeExclusive(path.join(temp, 'manifest.mac'), Buffer.from(signature(key, manifest) + '\n'));
-      fs.renameSync(temp, path.join(ownerDir, id));
-      return { backup_id: id, root, files: rows.length, bytes: total, created_at: manifest.created_at, verified: true, excluded: 'symlinks, hard links, policy-denied paths, sensitive paths and .mizan-trash' };
-    } catch (error) {
-      fs.rmSync(temp, { recursive: true, force: true });
-      throw error;
-    }
+      writeExclusive(path.join(temp, 'manifest.mac'), Buffer.from(signature(signingKey(this.ownerDir), manifest) + '\n'));
+      fs.renameSync(temp, path.join(this.ownerDir, id));
+    } finally { fs.rmSync(temp, { recursive: true, force: true }); }
+    const removed = this._rotate(new Set([id, ...protect]));
+    return { backup_id: id, root, created_at: manifest.created_at, files: saved.length, folders: dirs.length, links: links.length, bytes, skipped_count: skipped.length, skipped: sample(skipped), ...(removed.length ? { removed_oldest: removed } : {}) };
   }
 
-  verify(roots, id) {
-    const ownerDir = this._prepare(roots);
-    const { manifest } = validateManifest(ownerDir, id, this.owner, { withContents: true });
-    return { backup_id: id, source_root_hash: manifest.root_hash, created_at: manifest.created_at, files: manifest.files.length, bytes: manifest.bytes, verified: true };
-  }
-
-  restore(policy, id, confirm = false) {
+  create(policy, root = policy.roots[0], options = {}) {
     if (!policy.fs.allowWrite) throw new Error('write_disabled');
-    const ownerDir = this._prepare(policy.roots);
-    const { dir, manifest } = validateManifest(ownerDir, id, this.owner, { withContents: true });
-    const root = policy.roots.find(candidate => rootHash(candidate) === manifest.root_hash) || policy.roots[0];
-    const plan = [];
-    for (const row of manifest.files) {
-      const target = resolveSafe(policy, path.join(root, ...row.path.split('/')), { write: true, allowMissing: true });
-      let exists = false;
-      try { const st = fs.lstatSync(target.absolute); if (st.isSymbolicLink() || !st.isFile() || st.nlink !== 1) throw new Error('restore_target_unsafe'); exists = true; }
-      catch (error) { if (error.code !== 'ENOENT') throw error; }
-      plan.push({ row, target, exists });
+    if (!policy.roots.includes(root)) throw new Error('root_must_match_configured_root');
+    this._prepare(policy.roots);
+    return serial(this.ownerDir, () => this._create(policy, root, options));
+  }
+
+  _created(id) { try { return Date.parse(this._manifest(id).created_at); } catch { return fs.statSync(path.join(this.ownerDir, id)).mtimeMs; } }
+  _rotate(protect) {
+    const removed = [], ids = this._ids().map(id => ({ id, at: this._created(id) })).sort((a, b) => a.at - b.at);
+    let excess = ids.length - this.limits.backups;
+    for (const { id } of ids) { if (excess <= 0) break; if (protect.has(id)) continue; fs.rmSync(path.join(this.ownerDir, id), { recursive: true, force: true }); removed.push(id); excess--; }
+    this._collect();
+    return removed;
+  }
+  /** Removes stored contents no snapshot needs. Recent ones stay: another process may be writing their manifest. */
+  _collect() {
+    const used = new Set();
+    for (const id of this._ids()) try { for (const row of this._manifest(id).files) if (!row.object) used.add(row.sha256); } catch { return 0; } // never delete data of a snapshot that cannot be read
+    let freed = 0;
+    for (const name of fs.readdirSync(this.objects)) {
+      if (used.has(name)) continue;
+      const file = path.join(this.objects, name); let st; try { st = fs.lstatSync(file); } catch { continue; }
+      if (Date.now() - st.mtimeMs < GC_AGE_MS) continue;
+      fs.rmSync(file, { force: true }); freed += st.size;
     }
-    const conflicts = plan.filter(item => item.exists).length;
-    if (!confirm) return { backup_id: id, restore_root: root, preview: true, files: plan.length, bytes: manifest.bytes, conflicts, restoreable: plan.length - conflicts, warning: 'Set confirm:true to restore missing files. Existing files are never overwritten.' };
-    let restored = 0; const skipped = [];
-    for (const item of plan) {
-      if (item.exists) { skipped.push(item.row.path); continue; }
-      const bytes = readRegular(path.join(dir, 'data', item.row.object), MAX_FILE_BYTES);
-      if (sha256(bytes) !== item.row.sha256) throw new Error('backup_content_changed_during_restore');
-      ensureSafeParents(policy, root, item.row.path);
-      const rechecked = resolveSafe(policy, item.target.absolute, { write: true, allowMissing: true });
-      try { atomicWrite(rechecked.absolute, bytes, { overwrite: false }); restored++; }
-      catch (error) { if (error.code === 'EEXIST' || error.code === 'ENOTEMPTY') skipped.push(item.row.path); else throw error; }
+    return freed;
+  }
+  delete(roots, id) {
+    this._prepare(roots);
+    if (typeof id !== 'string' || !ID_RE.test(id)) throw new Error('invalid_backup_id');
+    return serial(this.ownerDir, () => {
+      const dir = path.join(this.ownerDir, id);
+      if (!fs.existsSync(dir)) throw new Error('backup_not_found');
+      fs.rmSync(dir, { recursive: true, force: true }); this._collect();
+      return { deleted: id, remaining: this._ids().length };
+    });
+  }
+
+  async _verify(id) {
+    const manifest = this._manifest(id), damaged = [];
+    await eachLimit(manifest.files, 8, async row => {
+      let actual = null; try { actual = await hashFile(this._objectFile(id, row)); } catch { /* reported below */ }
+      if (!actual || actual.size !== row.size || actual.sha256 !== row.sha256) damaged.push(row.path);
+    });
+    if (damaged.length) throw new Error(`backup_content_hash_mismatch: ${damaged.length} damaged file(s): ${damaged.slice(0, 5).join(', ')}`);
+    return manifest;
+  }
+  verify(roots, id) {
+    this._prepare(roots);
+    return serial(this.ownerDir, async () => { const m = await this._verify(id); return { backup_id: id, created_at: m.created_at, kind: m.kind, files: m.files.length, bytes: m.bytes, verified: true }; });
+  }
+
+  /** What is at `relative` now, without following links below the root. */
+  _inspect(root, relative) {
+    const parts = relative.split('/'); let cursor = root;
+    for (const [index, part] of parts.entries()) {
+      cursor = path.join(cursor, part);
+      let st; try { st = fs.lstatSync(cursor); } catch (error) { if (error.code === 'ENOENT') return { type: 'missing' }; throw error; }
+      if (index < parts.length - 1) { if (!st.isDirectory()) return { type: 'blocked' }; continue; }
+      return { type: st.isSymbolicLink() ? 'link' : st.isDirectory() ? 'dir' : st.isFile() ? 'file' : 'other', size: st.size, mode: st.mode & 0o777 };
     }
-    return { backup_id: id, restore_root: root, preview: false, restored, skipped, partial: skipped.length > 0 };
+  }
+  async _plan(policy, root, manifest) {
+    const plan = { missing: [], changed: [], unchanged: [], blocked: [] };
+    await eachLimit(manifest.files, 8, async row => {
+      if (isDeniedPath(policy, row.path, true) || isDeniedPath(policy, row.path, false)) { plan.blocked.push({ path: row.path, reason: 'blocked by policy' }); return; }
+      const now = this._inspect(root, row.path);
+      if (now.type === 'missing') plan.missing.push(row);
+      else if (now.type !== 'file') plan.blocked.push({ path: row.path, reason: `a ${now.type === 'dir' ? 'folder' : now.type === 'link' ? 'symlink' : 'different item'} is in the way` });
+      else if (now.size === row.size && (await hashFile(path.join(root, row.path))).sha256 === row.sha256) plan.unchanged.push({ row, mode: now.mode });
+      else plan.changed.push(row);
+    });
+    return plan;
+  }
+  _ensureDir(root, relative, mode = 0o700) {
+    let cursor = root;
+    for (const part of relative.split('/').filter(Boolean)) {
+      cursor = path.join(cursor, part);
+      try { fs.mkdirSync(cursor, { mode }); fs.chmodSync(cursor, mode); } catch (error) { if (error.code !== 'EEXIST') throw error; }
+      if (!fs.lstatSync(cursor).isDirectory()) throw new Error(`restore_parent_unsafe: ${relative}`);
+    }
+  }
+  async _place(source, root, row, overwrite) {
+    this._ensureDir(root, path.posix.dirname(row.path) === '.' ? '' : path.posix.dirname(row.path));
+    const target = path.join(root, row.path), dir = await fsp.open(path.dirname(target), fs.constants.O_RDONLY | (fs.constants.O_DIRECTORY ?? 0));
+    const base = process.platform === 'linux' ? `/proc/self/fd/${dir.fd}` : path.dirname(target), temp = path.join(base, `.mizan-${crypto.randomBytes(8).toString('hex')}.tmp`);
+    try {
+      assertInside(dir.fd, root);
+      await fsp.copyFile(source, temp, fs.constants.COPYFILE_EXCL);
+      await fsp.chmod(temp, row.mode ?? 0o600);
+      if (overwrite) await fsp.rename(temp, path.join(base, path.basename(target))); else { await fsp.link(temp, path.join(base, path.basename(target))); }
+    } finally { await fsp.rm(temp, { force: true }).catch(() => {}); await dir.close(); }
+  }
+
+  restore(policy, id, { confirm = false, onlyMissing = false } = {}) {
+    if (!policy.fs.allowWrite) throw new Error('write_disabled');
+    this._prepare(policy.roots);
+    return serial(this.ownerDir, async () => {
+      const manifest = await this._verify(id), root = policy.roots.find(candidate => rootHash(candidate) === manifest.root_hash) || policy.roots[0];
+      const { missing, changed, unchanged, blocked } = await this._plan(policy, root, manifest);
+      const facts = { backup_id: id, restore_root: root, files: manifest.files.length, unchanged: unchanged.length, blocked: sample(blocked) };
+      if (!confirm) return { ...facts, preview: true, missing: missing.length, changed: changed.length, changed_paths: sample(changed.map(x => x.path)), next: 'Call again with confirm:true to bring back missing files and replace changed ones. The replaced versions are saved in a new backup first. Files that are not in the backup stay. only_missing:true leaves changed files alone.' };
+      const replace = onlyMissing ? [] : changed;
+      const safety = replace.length ? await this._create(policy, root, { only: new Set(replace.map(x => x.path)), kind: 'before_restore', protect: [id] }) : null;
+      let restored = 0, replaced = 0;
+      for (const row of manifest.dirs) if (this._inspect(root, row.path).type === 'missing' && !isDeniedPath(policy, row.path, true)) this._ensureDir(root, row.path);
+      await eachLimit([...missing.map(row => [row, false]), ...replace.map(row => [row, true])], 4, async ([row, overwrite]) => {
+        try { await this._place(this._objectFile(id, row), root, row, overwrite); if (overwrite) replaced++; else restored++; }
+        catch (error) { if (error.code !== 'EEXIST') throw error; blocked.push({ path: row.path, reason: 'created by someone else during the restore' }); }
+      });
+      for (const { row, mode } of unchanged) if (row.mode !== undefined && row.mode !== mode && this._inspect(root, row.path).type === 'file') fs.chmodSync(path.join(root, row.path), row.mode);
+      for (const row of manifest.links) {
+        if (isDeniedPath(policy, row.path, true) || this._inspect(root, row.path).type !== 'missing') continue;
+        this._ensureDir(root, path.posix.dirname(row.path) === '.' ? '' : path.posix.dirname(row.path)); fs.symlinkSync(row.target, path.join(root, row.path));
+      }
+      for (const row of [...manifest.dirs].reverse()) if (row.mode !== undefined && this._inspect(root, row.path).type === 'dir') fs.chmodSync(path.join(root, row.path), row.mode);
+      return { ...facts, blocked: sample(blocked), preview: false, restored, replaced, kept_changed: changed.length - replaced, ...(safety ? { previous_versions_backup_id: safety.backup_id } : {}) };
+    });
   }
 }

@@ -3,19 +3,30 @@ import path from 'node:path';
 import os from 'node:os';
 import {toolDefinitions} from './tools.js';
 
-const ROOT_KEYS = new Set(['profile','roots','fs','shell','network','audit','oauth','admin','session','tools','transfer','domains','guard']);
+const ROOT_KEYS = new Set(['profile','roots','fs','shell','network','audit','oauth','admin','session','tools','guard']);
+// Settings and tools of removed features. Policies that still name them keep working; `mizan check` reports them.
+const RETIRED_KEYS = ['domains','transfer','oauth.operators'];
+const RETIRED_TOOLS = new Set(['mizan_add_domain','mizan_list_domain','mizan_get_domain','mizan_edit_domain','mizan_remove_domain','mizan_operator','mizan_transfer_file','mizan_stop','mizan_list_all_tools','mizan_manage_tool']);
+function withoutRetired(raw) {
+  const copy={...raw},found=[];
+  for (const key of RETIRED_KEYS) { const [section,field]=key.split('.'); if (!field ? Object.hasOwn(copy,section) : copy[section] && typeof copy[section]==='object' && Object.hasOwn(copy[section],field)) { found.push(key); if (field) { copy[section]={...copy[section]}; delete copy[section][field]; } else delete copy[section]; } }
+  if (copy.tools && typeof copy.tools==='object' && !Array.isArray(copy.tools)) {
+    const tools=copy.tools={...copy.tools};
+    if (Array.isArray(tools.disabled)) { for (const name of tools.disabled) if (RETIRED_TOOLS.has(name)) found.push(`tools.disabled: ${name}`); tools.disabled=tools.disabled.filter(name=>!RETIRED_TOOLS.has(name)); }
+    for (const key of ['limits','perMinute']) if (tools[key] && typeof tools[key]==='object') tools[key]=Object.fromEntries(Object.entries(tools[key]).filter(([name])=>!RETIRED_TOOLS.has(name) || !found.push(`tools.${key}.${name}`)));
+  }
+  return {copy,found};
+}
 const ALLOWED = {
   fs: new Set(['maxReadBytes','maxWriteBytes','maxEntries','allowWrite','denyRead','denyWrite','sensitiveGlobs','persistUndo']),
-  shell: new Set(['enabled','allowCommands','timeoutMs','maxOutputBytes','maxConcurrent','envAllow','backgroundTimeoutMs','denyCommands','denyArgs','container']),
+  shell: new Set(['enabled','allowCommands','timeoutMs','maxOutputBytes','maxConcurrent','envAllow','backgroundTimeoutMs','denyCommands','denyArgs','container','sandbox']),
   network: new Set(['enabled','allowDomains','denyDomains','schemes','ports','maxBytes','timeoutMs']),
   audit: new Set(['file','failClosed','maxBytes','rotate']),
-  oauth: new Set(['githubClientId','githubScopes','allowedLogins','allowedEmails','requireVerifiedEmail','redirectUris','localAccounts','signup','operators']),
-  admin: new Set(['host','port','lockPolicy']),
+  oauth: new Set(['githubClientId','githubScopes','allowedLogins','allowedEmails','requireVerifiedEmail','redirectUris','localAccounts','signup']),
+  admin: new Set(['host','port','lockPolicy','tunnel']),
   session: new Set(['isolateWorkspaces','ttlSeconds']),
   tools: new Set(['disabled','limits','perMinute']),
-  transfer: new Set(['sources']),
-  guard: new Set(['mode']),
-  domains: new Set(['enabled','maxPerAccount'])
+  guard: new Set(['mode'])
 };
 export const DEFAULTS = Object.freeze({
   profile:'strict', maxReadBytes:1_048_576, maxWriteBytes:524_288, maxEntries:5_000,
@@ -29,13 +40,14 @@ const within = (a,b) => { const r=path.relative(a,b); return r === '' || (r !== 
 
 export function validatePolicy(raw, {cwd=process.cwd()}={}) {
   object(raw,'policy');
+  const {copy,found:retired}=withoutRetired(raw); raw=copy;
   for (const k of Object.keys(raw)) if (!ROOT_KEYS.has(k)) throw new Error(`unknown policy key: ${k}`);
   if (raw.profile !== undefined && !['strict','balanced','open'].includes(raw.profile)) throw new Error('profile must be strict, balanced, or open');
   const roots=raw.roots ?? [cwd]; stringArray(roots,'roots');
   if(!roots.length)throw new Error('at least one workspace root is required');
   const canonical=roots.map(x=>fs.realpathSync(path.resolve(x)));
   if(canonical.some(root=>!fs.statSync(root).isDirectory()))throw new Error('workspace roots must be directories');
-  if (canonical.some(r=>r===path.parse(r).root || r===os.homedir())) throw new Error('root cannot be a filesystem root or home directory');
+  if (canonical.some(r=>r===path.parse(r).root || r===os.homedir())) throw new Error('root cannot be a filesystem root or home directory: run mizan inside a project folder, or choose one with "mizan init --root DIR"');
   if (new Set(canonical).size!==canonical.length) throw new Error('roots must be unique');
   for (const [section,keys] of Object.entries(ALLOWED)) if (raw[section]!==undefined) {
     object(raw[section],section); for (const k of Object.keys(raw[section])) if (!keys.has(k)) throw new Error(`unknown ${section} key: ${k}`);
@@ -43,22 +55,19 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
   const p={
     profile:raw.profile ?? DEFAULTS.profile, roots:canonical,
     fs:{maxReadBytes:DEFAULTS.maxReadBytes,maxWriteBytes:DEFAULTS.maxWriteBytes,maxEntries:DEFAULTS.maxEntries,allowWrite:DEFAULTS.allowWrite,denyRead:[],denyWrite:[],sensitiveGlobs:[],persistUndo:true,...(raw.fs??{})},
-    shell:{enabled:DEFAULTS.shellEnabled,allowCommands:[],denyCommands:[],denyArgs:[],timeoutMs:DEFAULTS.shellTimeoutMs,maxOutputBytes:DEFAULTS.shellOutputBytes,maxConcurrent:2,backgroundTimeoutMs:600_000,envAllow:['PATH','HOME','LANG','LC_ALL','TERM'],...(raw.shell??{}),container:{enabled:false,https:false,image:'node:22-alpine',memoryMb:512,cpus:1,pidsLimit:128,...(raw.shell?.container??{})}},
+    shell:{enabled:DEFAULTS.shellEnabled,allowCommands:[],denyCommands:[],denyArgs:[],timeoutMs:DEFAULTS.shellTimeoutMs,maxOutputBytes:DEFAULTS.shellOutputBytes,maxConcurrent:2,backgroundTimeoutMs:600_000,sandbox:'auto',envAllow:['PATH','HOME','LANG','LC_ALL','TERM'],...(raw.shell??{}),container:{enabled:false,https:false,image:'node:22-alpine',memoryMb:512,cpus:1,pidsLimit:128,...(raw.shell?.container??{})}},
     network:{enabled:false,allowDomains:[],denyDomains:['localhost','*.localhost','*.local','*.internal'],schemes:['https'],ports:[443],maxBytes:1_048_576,timeoutMs:10_000,...(raw.network??{})},
     audit:{file:null,failClosed:DEFAULTS.auditFailClosed,maxBytes:64*1024*1024,rotate:true,...(raw.audit??{})},
-    oauth:{githubScopes:[...DEFAULTS.githubScopes],allowedLogins:[],allowedEmails:[],requireVerifiedEmail:false,redirectUris:[],localAccounts:false,signup:'invite',operators:[],...(raw.oauth??{})},
-    admin:{host:'127.0.0.1',port:8787,lockPolicy:false,...(raw.admin??{})},
+    oauth:{githubScopes:[...DEFAULTS.githubScopes],allowedLogins:[],allowedEmails:[],requireVerifiedEmail:false,redirectUris:[],localAccounts:false,signup:'invite',...(raw.oauth??{})},
+    admin:{host:'127.0.0.1',port:8787,lockPolicy:false,tunnel:false,...(raw.admin??{})},
     session:{isolateWorkspaces:DEFAULTS.sessionIsolation,ttlSeconds:43200,...(raw.session??{})},
     tools:{disabled:[],limits:{},perMinute:{},...(raw.tools??{})},
-    transfer:{sources:[],...(raw.transfer??{})},
-    domains:{enabled:false,maxPerAccount:5,...(raw.domains??{})},
     guard:{mode:'off',...(raw.guard??{})}
   };
   for (const [k,v] of Object.entries({maxReadBytes:p.fs.maxReadBytes,maxWriteBytes:p.fs.maxWriteBytes,maxEntries:p.fs.maxEntries,'shell.timeoutMs':p.shell.timeoutMs,'shell.maxOutputBytes':p.shell.maxOutputBytes,'shell.maxConcurrent':p.shell.maxConcurrent,'admin.port':p.admin.port,'session.ttlSeconds':p.session.ttlSeconds,'audit.maxBytes':p.audit.maxBytes,'network.maxBytes':p.network.maxBytes,'network.timeoutMs':p.network.timeoutMs})) int(v,k);
   if(p.session.ttlSeconds>7*24*60*60||p.fs.maxReadBytes>64*1024*1024||p.fs.maxWriteBytes>16*1024*1024||p.fs.maxEntries>100_000||p.shell.timeoutMs>120_000||p.shell.maxConcurrent>8||p.shell.maxOutputBytes>16*1024*1024||p.network.maxBytes>16*1024*1024||p.network.timeoutMs>60_000)throw new Error('configured resource budget exceeds hard ceiling');
   if(!['off','suspect','external'].includes(p.guard.mode))throw new Error('guard.mode must be off, suspect, or external');
-  if(typeof p.domains.enabled!=='boolean')throw new Error('domains.enabled must be a boolean');
-  int(p.domains.maxPerAccount,'domains.maxPerAccount');
+  if(!['auto','require','off'].includes(p.shell.sandbox))throw new Error('shell.sandbox must be auto, require, or off');
   for (const k of ['denyRead','denyWrite','sensitiveGlobs']) stringArray(p.fs[k],`fs.${k}`);
   {const c=p.shell.container;if(raw.shell?.container!==undefined)object(raw.shell.container,'shell.container');
    for(const k of Object.keys(c))if(!['enabled','https','image','memoryMb','cpus','pidsLimit'].includes(k))throw new Error(`unknown shell.container key: ${k}`);
@@ -70,17 +79,15 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
   for (const k of ['allowCommands','envAllow']) stringArray(p.shell[k],`shell.${k}`);
   for (const k of ['allowDomains','denyDomains']) stringArray(p.network[k],`network.${k}`);
   for (const k of ['allowedLogins','allowedEmails','githubScopes','redirectUris']) stringArray(p.oauth[k],`oauth.${k}`);
-  stringArray(p.tools.disabled,'tools.disabled');stringArray(p.transfer.sources,'transfer.sources');
-  const transferRoots=p.transfer.sources.map(source=>{if(!path.isAbsolute(source))throw new Error('transfer.sources entries must be absolute paths');const absolute=path.resolve(source),st=fs.lstatSync(absolute);if(!st.isDirectory()||st.isSymbolicLink())throw new Error('transfer source must be a real directory');const canonicalSource=fs.realpathSync(absolute);if(canonicalSource===path.parse(canonicalSource).root||canonicalSource===os.homedir())throw new Error('transfer source cannot be a filesystem root or home directory');if(canonical.some(root=>within(root,canonicalSource)||within(canonicalSource,root)))throw new Error('transfer source must not overlap a workspace root');return canonicalSource;});if(new Set(transferRoots).size!==transferRoots.length)throw new Error('transfer.sources must be unique');p.transfer.sources=transferRoots;
+  stringArray(p.tools.disabled,'tools.disabled');
   const knownTools=new Set(toolDefinitions().map(x=>x.name));for(const name of p.tools.disabled)if(!knownTools.has(name))throw new Error(`unknown tool in tools.disabled: ${name}`);
-  object(p.tools.limits,'tools.limits');for(const [name,limit] of Object.entries(p.tools.limits)){if(!knownTools.has(name)||['mizan_status','mizan_list_all_tools','mizan_manage_tool'].includes(name))throw new Error(`tool cannot be limited: ${name}`);int(limit,`tools.limits.${name}`);}
-  object(p.tools.perMinute,'tools.perMinute');for(const [name,limit] of Object.entries(p.tools.perMinute)){if(!knownTools.has(name)||['mizan_status','mizan_list_all_tools','mizan_manage_tool'].includes(name))throw new Error(`tool cannot be limited: ${name}`);int(limit,`tools.perMinute.${name}`);if(limit>10_000)throw new Error('tools.perMinute exceeds hard ceiling');}
+  object(p.tools.limits,'tools.limits');for(const [name,limit] of Object.entries(p.tools.limits)){if(!knownTools.has(name)||name==='mizan_status')throw new Error(`tool cannot be limited: ${name}`);int(limit,`tools.limits.${name}`);}
+  object(p.tools.perMinute,'tools.perMinute');for(const [name,limit] of Object.entries(p.tools.perMinute)){if(!knownTools.has(name)||name==='mizan_status')throw new Error(`tool cannot be limited: ${name}`);int(limit,`tools.perMinute.${name}`);if(limit>10_000)throw new Error('tools.perMinute exceeds hard ceiling');}
   int(p.shell.backgroundTimeoutMs,'shell.backgroundTimeoutMs');if(p.shell.backgroundTimeoutMs>3_600_000)throw new Error('shell.backgroundTimeoutMs exceeds one hour');
   if(typeof p.oauth.localAccounts!=='boolean'||typeof p.fs.persistUndo!=='boolean')throw new Error('oauth.localAccounts and fs.persistUndo must be booleans');
   if(!['invite','first','open','off'].includes(p.oauth.signup))throw new Error('oauth.signup must be invite, first, open, or off');
-  stringArray(p.oauth.operators,'oauth.operators');
   for(const k of ['denyCommands','denyArgs'])stringArray(p.shell[k],`shell.${k}`);
-  if(typeof p.audit.rotate!=='boolean'||typeof p.admin.lockPolicy!=='boolean')throw new Error('audit.rotate and admin.lockPolicy must be booleans');
+  if(typeof p.audit.rotate!=='boolean'||typeof p.admin.lockPolicy!=='boolean'||typeof p.admin.tunnel!=='boolean')throw new Error('audit.rotate, admin.lockPolicy and admin.tunnel must be booleans');
   if(typeof p.audit.failClosed!=='boolean'||typeof p.oauth.requireVerifiedEmail!=='boolean'||typeof p.session.isolateWorkspaces!=='boolean')throw new Error('audit.failClosed, oauth.requireVerifiedEmail and session.isolateWorkspaces must be booleans');
   if(typeof p.admin.host!=='string'||!p.admin.host.trim()||p.admin.port>65535)throw new Error('admin host/port invalid');
   if(!Array.isArray(p.network.schemes)||p.network.schemes.some(x=>x!=='https'))throw new Error('network.schemes supports HTTPS only');
@@ -93,6 +100,8 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
   if(p.oauth.signup==='open'&&shellOn)throw new Error('oauth.signup open cannot be combined with shell.enabled: anyone could run commands');
   if (p.profile==='strict') { p.fs.allowWrite=raw.fs?.allowWrite ?? false; p.shell.enabled=raw.shell?.enabled ?? false; p.network.enabled=raw.network?.enabled ?? false; }
   p.roots=canonical;
+  // Not enumerable: this is a remark about the file, not a setting.
+  Object.defineProperty(p,'retired',{value:retired});
   return p;
 }
 export function loadPolicy(file=process.env.MIZAN_CONFIG) {
@@ -102,6 +111,7 @@ export function loadPolicy(file=process.env.MIZAN_CONFIG) {
 }
 export function lintPolicy(p) {
   const a=[];
+  for (const key of p.retired ?? []) a.push({level:'info',code:'retired-setting',message:`${key} belongs to a removed feature and is ignored.`});
   if (p.profile==='open') a.push({level:'warning',code:'open-profile',message:'Open mode is not a sandbox; use only for a trusted single-user environment.'});
   if (p.shell.enabled&&!p.shell.allowCommands.length) a.push({level:'warning',code:'shell-no-allowlist',message:'Shell is enabled without a command allowlist; project scripts may execute.'});
   if (p.network.enabled&&!p.network.allowDomains.length) a.push({level:'warning',code:'network-no-allowlist',message:'Network is enabled without an allowlist.'});

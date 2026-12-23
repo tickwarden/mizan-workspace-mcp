@@ -1,6 +1,38 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 — 2026-12-23
+
+One command to publish:
+
+- `mizan serve --http` (also `-http`) is enough on a new computer. It writes the policy, creates an account, opens a public HTTPS address and prints what to paste. `--local` skips the public address.
+- `serve`, `check`, `doctor`, `config show` and `account` now use `~/.mizan/config.json`, like `init` and `policy set` already did.
+- Add `mizan account reset NAME`. `account add`, `passwd` and `hash-password` ask for the password in a terminal without showing it.
+
+Backups, rewritten:
+
+- Restore repairs changed files; before, it reported success and left them damaged. The replaced versions go into a new backup first. `only_missing: true` keeps the old behaviour.
+- File modes, empty folders, symlinks and hidden files are saved. Everything skipped is listed.
+- One large file or a big `node_modules` no longer makes the backup fail. The limit is 512 MB, and unchanged files take no extra space.
+- The oldest backup makes room for the 17th, and `action: delete` exists. Backups of older versions can still be restored.
+
+Security:
+
+- Shell commands could read the admin password, the accounts and other accounts' files, and could stop the server. On Linux with bubblewrap they no longer can (`shell.sandbox`).
+- Cancelling a background command whose program does not exist could kill the server.
+
+Fixes:
+
+- Broken, oversized or empty requests get 400 or 413 instead of 500.
+- A wrong password shows the sign-in form again.
+- Undo no longer gets stuck when a file or trash entry is gone. `skip: true` passes over an entry.
+- Regex search checked only part of a large workspace.
+- A half-written log line or damaged share no longer prevents the start.
+- New clients can always register; before, 1,000 old registrations blocked them for good.
+
+Removed, because unused:
+
+- `mizan_add_domain`, `mizan_list_domain`, `mizan_get_domain`, `mizan_edit_domain`, `mizan_remove_domain`, `mizan_transfer_file`, `mizan_operator`, `mizan_stop`, `mizan_list_all_tools`, `mizan_manage_tool` and `mizan github status`. Policies that still name them load; `mizan check` lists what is ignored. `mizan_status` lists the tools, `/account` switches them, `/admin` and `mizan account` manage accounts.
+- Tests and scripts are no longer part of the npm package.
 
 ## 0.7.1 — 2026-12-23
 

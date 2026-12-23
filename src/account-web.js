@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import {toolDefinitions} from './tools.js';
 import {loadToolPreferences,saveToolPreferences} from './preferences.js';
 
-const COOKIE='mizan_acct',TTL=8*3600_000,ALWAYS_ON=new Set(['mizan_status','mizan_list_all_tools','mizan_manage_tool']);
+const COOKIE='mizan_acct',TTL=8*3600_000,ALWAYS_ON=new Set(['mizan_status']);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const random=n=>crypto.randomBytes(n).toString('base64url');
 const same=(a,b)=>{const x=Buffer.from(String(a)),y=Buffer.from(String(b));return x.length===y.length&&crypto.timingSafeEqual(x,y);};
