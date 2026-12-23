@@ -14,16 +14,16 @@ MIT License, Copyright (c) 2026 hardtools contributors. Permission is hereby gra
 
 ## AI commit log
 
-- 2026-12-22 · Claude (Anthropic) · `fix(oauth): repair Claude/ChatGPT connections; add /lc/<key>` · AI ile yazıldı
-- 2026-12-22 · Claude (Anthropic) · `chore(release): 0.4.0` · AI ile yazıldı
-- 2026-12-22 · Claude (Anthropic) · `feat: port hardtools account portal, operator tool and signup modes` · AI ile yazıldı
-- 2026-12-22 · Claude (Anthropic) · `feat(cli): add mizan config edit` · AI ile yazıldı
-- 2026-12-23 · Claude (Anthropic) · `fix: audit findings` · AI ile yazıldı
-- 2026-12-23 · Claude (Anthropic) · `feat: port hardtools device flow and Fly deployment` · AI ile yazıldı
-- 2026-12-23 · Claude (Anthropic) · `feat: port hardtools container shell and policy change review` · AI ile yazıldı
-- 2026-12-23 · Claude (Anthropic) · `chore(release): 0.5.0` · AI ile yazıldı
-- 2026-12-23 · Claude (Anthropic) · `feat: port hardtools workspace egress proxy` · AI ile yazıldı
-- 2026-12-23 · Claude (Anthropic) · `chore(release): 0.6.0` · AI ile yazıldı
+- 2026-12-22 · Claude (Anthropic) · `fix(oauth): repair Claude/ChatGPT connections; add /lc/<key>` · written by AI
+- 2026-12-22 · Claude (Anthropic) · `chore(release): 0.4.0` · written by AI
+- 2026-12-22 · Claude (Anthropic) · `feat: port hardtools account portal, operator tool and signup modes` · written by AI
+- 2026-12-22 · Claude (Anthropic) · `feat(cli): add mizan config edit` · written by AI
+- 2026-12-23 · Claude (Anthropic) · `fix: audit findings` · written by AI
+- 2026-12-23 · Claude (Anthropic) · `feat: port hardtools device flow and Fly deployment` · written by AI
+- 2026-12-23 · Claude (Anthropic) · `feat: port hardtools container shell and policy change review` · written by AI
+- 2026-12-23 · Claude (Anthropic) · `chore(release): 0.5.0` · written by AI
+- 2026-12-23 · Claude (Anthropic) · `feat: port hardtools workspace egress proxy` · written by AI
+- 2026-12-23 · Claude (Anthropic) · `chore(release): 0.6.0` · written by AI
 - Claude (AI): .dockerignore fix for the Fly.io build
-- Claude (Anthropic): `feat: custom domain tools` (AI ile yazıldı)
-- Claude (Anthropic): domain tools documentation (AI ile yazıldı)
+- Claude (Anthropic): `feat: custom domain tools` (written by AI)
+- Claude (Anthropic): domain tools documentation (written by AI)
