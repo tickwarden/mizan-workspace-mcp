@@ -22,7 +22,7 @@
 
 ## Unreleased
 
-- Add `mizan config edit`: opens the policy with `code --wait` (override with `MIZAN_EDITOR`) and saves only if it validates. (AI ile yazıldı)
+- Add `mizan config edit`: opens the policy with `code --wait` (override with `MIZAN_EDITOR`) and saves only if it validates. (written by AI)
 
 ## 0.4.0 — 2026-12-22
 
