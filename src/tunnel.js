@@ -18,7 +18,7 @@ const BINARIES={
  'win32-x64':['cloudflared-windows-amd64.exe','6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264'],
  'win32-arm64':['cloudflared-windows-amd64.exe','6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264']
 };
-const ELSEWHERE='Install cloudflared yourself, set MIZAN_PUBLIC_URL to your own HTTPS address, or use --local.';
+const ELSEWHERE='Install cloudflared yourself, set MIZAN_PUBLIC_URL to your own HTTPS address, or start without --tunnel.';
 
 export async function download(url,sha256,target,fetcher=fetch){
  const temp=`${target}.${process.pid}.part`,hash=crypto.createHash('sha256');

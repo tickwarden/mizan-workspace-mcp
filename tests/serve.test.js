@@ -64,7 +64,28 @@ test('the public address is announced and accepted; a closed tunnel is opened ag
 });
 test('without a tunnel the server keeps running locally and says why',{skip:process.platform==='win32'},async t=>{
  const pc=computer(t,{tunnel:'echo "2026 ERR failed to reach the service" >&2; exit 1'}),port=await freePort();await pc.run(['init']);await pc.run(['policy','set','admin.port',String(port)]);
- const run=pc.start(['serve','--http']);await run.until(/No public address:.*failed to reach the service/);await run.until(/State:/);assert.match(run.text,/Password/);assert.equal((await fetch(`http://127.0.0.1:${port}/healthz`)).status,200);run.child.kill('SIGTERM');assert.equal(await run.done,0);
+ const run=pc.start(['serve','--http','--tunnel']);await run.until(/No public address:.*failed to reach the service/);await run.until(/State:/);assert.match(run.text,/Password/);assert.equal((await fetch(`http://127.0.0.1:${port}/healthz`)).status,200);run.child.kill('SIGTERM');assert.equal(await run.done,0);
+});
+test('a public address opens only with --tunnel, whatever an older policy says; --local and --tunnel need no --http',{skip:process.platform==='win32'},async t=>{
+ const pc=computer(t,{tunnel:'touch "$HOME/opened"; echo "INF https://quiet-test-name.trycloudflare.com" >&2; exec sleep 60'}),port=await freePort(),opened=path.join(pc.home,'opened');
+ // What 0.8.0 and 0.9.0 wrote on the first start.
+ fs.mkdirSync(path.dirname(pc.config));fs.writeFileSync(pc.config,JSON.stringify({profile:'open',roots:[pc.project],oauth:{localAccounts:true,signup:'invite'},session:{isolateWorkspaces:false},admin:{host:'127.0.0.1',port,tunnel:true}}));
+ for(const args of [['serve','--http'],['serve','--local'],['serve','-local'],['serve','--http','--local'],['admin']]){
+  const run=pc.start(args);await run.until(/State:/);assert.match(run.text,new RegExp(`Address +http://127\\.0\\.0\\.1:${port}/mcp`),args.join(' '));assert.match(run.text,/serve --http --tunnel/);assert.equal((await fetch(`http://127.0.0.1:${port}/healthz`)).status,200);run.child.kill('SIGTERM');assert.equal(await run.done,0);
+ }
+ assert.equal(fs.existsSync(opened),false);
+ const run=pc.start(['serve','--tunnel']);await run.until(/Opening a public address/);for(let i=0;i<100&&!fs.existsSync(opened);i++)await new Promise(done=>setTimeout(done,50));assert.equal(fs.existsSync(opened),true);run.child.kill('SIGTERM');await run.done;
+ assert.match((await pc.run(['check'])).text,/admin\.tunnel is ignored/);assert.match((await pc.run(['policy','set','admin.tunnel','true'])).text,/opens only with: .*serve --http --tunnel/);
+});
+test('the first start writes no public address into the policy, also without sign-in settings',{skip:process.platform==='win32'},async t=>{
+ const pc=computer(t),port=await freePort();const first=pc.start(['serve','--http']);await Promise.race([first.until(/State:/),first.done]);first.child.kill('SIGTERM');await first.done;assert.doesNotMatch(first.text,/Opening/);assert.equal(JSON.parse(fs.readFileSync(pc.config,'utf8')).admin.tunnel,undefined);
+ fs.rmSync(path.join(pc.home,'.mizan'),{recursive:true});await pc.run(['init']);await pc.run(['policy','set','admin.port',String(port)]);const plain=pc.start(['serve','--http']);await plain.until(/State:/);assert.doesNotMatch(plain.text,/Opening/);plain.child.kill('SIGTERM');await plain.done;
+});
+test('--local wins over an address for other computers',async t=>{
+ const pc=computer(t),port=await freePort();await pc.run(['init']);await pc.run(['policy','set','admin.port',String(port)]);await pc.run(['policy','set','admin.host','"0.0.0.0"']);
+ const run=pc.start(['serve','--local'],{MIZAN_PUBLIC_URL:'https://mcp.example.com'});await run.until(/State:/);assert.match(run.text,/not used: admin\.host 0\.0\.0\.0, MIZAN_PUBLIC_URL/);assert.match(run.text,/Address +http:\/\/127\.0\.0\.1/);
+ const outside=Object.values(os.networkInterfaces()).flat().find(x=>x.family==='IPv4'&&!x.internal)?.address;if(outside)await assert.rejects(fetch(`http://${outside}:${port}/healthz`));
+ run.child.kill('SIGTERM');await run.done;
 });
 test('every command uses the policy that the first start wrote',async t=>{
  const pc=computer(t);await pc.run(['init']);await pc.run(['policy','set','fs.maxEntries','777']);
@@ -74,7 +95,7 @@ test('every command uses the policy that the first start wrote',async t=>{
 });
 test('missing policy, busy port and wrong options give a clear message',async t=>{
  const pc=computer(t);assert.match((await pc.run(['policy','set','admin.port','1'])).text,/there is no policy at .*serve --http/);
- for(const args of [['serve','--http','--stdio'],['serve','--local'],['serve','-x'],['serve','--http','--local','--tunnel']])assert.equal((await pc.run(args)).code,2);
+ for(const args of [['serve','--http','--stdio'],['serve','--local','--stdio'],['serve','--local','--tunnel'],['serve','-x'],['serve','--http','--local','--tunnel']])assert.equal((await pc.run(args)).code,2);
  const busy=http.createServer().listen(0,'127.0.0.1');await once(busy,'listening');t.after(()=>busy.close());await pc.run(['init']);await pc.run(['policy','set','admin.port',String(busy.address().port)]);
  const run=await pc.run(['serve','--http','--local']);assert.equal(run.code,2);assert.match(run.text,/port \d+ is in use/);
 });

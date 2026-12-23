@@ -7,7 +7,7 @@ Mizan gives Claude, ChatGPT and other MCP clients a folder on your computer or s
 You need Node.js 22 or newer. Open a terminal in the folder you want to share:
 
 ```sh
-npx mizan-workspace-mcp serve --http
+npx mizan-workspace-mcp serve --http --tunnel
 ```
 
 The first start creates everything and prints what to use:
@@ -29,9 +29,9 @@ What the first start does:
 
 - It writes the policy `~/.mizan/config.json` for the current folder. In your home folder it creates and uses `~/mizan` instead.
 - It creates the account `owner`. Only a hash of the password is saved. For a new one: `mizan account reset owner`.
-- It opens a free Cloudflare quick tunnel. `cloudflared` is used if installed, else downloaded once and checked against a fixed checksum. No Cloudflare account is needed.
+- Because of `--tunnel` it opens a free Cloudflare quick tunnel. `cloudflared` is used if installed, else downloaded once and checked against a fixed checksum. No Cloudflare account is needed.
 
-**Whoever has the password can run commands on this computer as you.** To allow less, see [Settings](#settings). `mizan serve --http --local` opens no public address.
+**Whoever has the password can run commands on this computer as you.** To allow less, see [Settings](#settings). Without `--tunnel`, only programs on this computer can reach the server.
 
 To get the `mizan` command itself, run `npm install --global mizan-workspace-mcp`.
 
@@ -109,7 +109,7 @@ The policy is `~/.mizan/config.json`. Change it with `mizan config edit` or, for
 | `network.enabled`, `network.allowDomains` | `["*"]` allows every public HTTPS host. |
 | `oauth.localAccounts`, `oauth.signup` | Accounts with a password. Sign-up is by `invite`, for the `first` visitor, `open` or `off`. |
 | `session.isolateWorkspaces` | `true` gives every account its own empty workspace, `false` lets all accounts work in `roots`. |
-| `admin.host`, `admin.port`, `admin.tunnel` | Where the server listens, and whether `serve --http` opens a public address. |
+| `admin.host`, `admin.port` | Where the server listens. `mizan serve --local` keeps it on this computer whatever is set here. |
 | `guard.mode` | `external` locks changes for the rest of a conversation once it has read a web page. |
 | `tools.disabled`, `tools.perMinute` | Switch tools off or limit them. |
 | `tools.maxResultChars` | The most characters one result may have, 20,000 unless set. Longer ones are cut and say how to go on. |

@@ -7,7 +7,7 @@ import readline from 'node:readline';
 import {Writable} from 'node:stream';
 import {promisify} from 'node:util';
 import {spawnSync} from 'node:child_process';
-import {loadPolicy,validatePolicy,lintPolicy} from './policy.js';
+import {loadPolicy,validatePolicy,lintPolicy,isRetired} from './policy.js';
 import {AuditLog,verifyAuditFile} from './audit.js';
 import {ToolEngine,toolDefinitions} from './tools.js';
 import {LocalAccounts} from './accounts.js';
@@ -21,10 +21,10 @@ const scrypt=promisify(crypto.scrypt);
 const policyPath=()=>path.resolve(process.env.MIZAN_CONFIG||path.join(STATE,'config.json'));
 function usage(){console.log(`Mizan Workspace MCP
 
-  mizan serve --http              Start and publish. The first start creates the policy, an account and a public
-                                  address, and prints what to paste into Claude or ChatGPT.
-        --local                   Stay on this computer: no public address
-        --tunnel                  Open a public address even if the policy does not ask for one
+  mizan serve --http              Start on this computer. The first start creates the policy and an account.
+        --tunnel                  Also open a public address, and print what to paste into Claude or ChatGPT
+        --local                   Only this computer, whatever admin.host and MIZAN_PUBLIC_URL say
+                                  --tunnel and --local also work without --http.
   mizan serve                     Run over stdio, for clients that start the program themselves
 
   mizan account list | invite     Show accounts; print a one-time invite
@@ -46,13 +46,14 @@ function usage(){console.log(`Mizan Workspace MCP
 
 The policy is ~/.mizan/config.json. Variables: MIZAN_CONFIG, MIZAN_ROOTS, MIZAN_STATE_DIR, MIZAN_PUBLIC_URL, MIZAN_ADMIN_PASSWORD.`);}
 function option(args,name){const i=args.indexOf(name);return i<0?null:args[i+1];}
+const overHttp=(cmd,args)=>cmd==='admin'||cmd==='serve'&&['--http','--local','--tunnel'].some(x=>args.includes(x));
 function preflightCli(cmd,args){
  if(args.some(x=>typeof x!=='string'||!x||x.includes('\0')||x.length>4096)||args.length>16)throw new Error('invalid_or_oversized_cli_arguments');
  const exact=(n,message)=>{if(args.length!==n)throw new Error(message);};
  if(['help','--help','-h'].includes(cmd)){exact(0,'help_takes_no_arguments');return;}
  if(cmd==='init'){if(args.length===0)return;if(args.length!==2||args[0]!=='--root'||args[1].startsWith('--'))throw new Error('usage: mizan init [--root DIR]');return;}
  if(cmd==='tools'||cmd==='hash-password'||cmd==='stdio'){exact(0,`${cmd}_takes_no_arguments`);return;}
- if(cmd==='serve'||cmd==='admin'){const http=cmd==='admin'||args.includes('--http'),known=cmd==='admin'?['--local','--tunnel']:['--http','--stdio','--local','--tunnel'],has=x=>args.includes(x);if(args.some(x=>!known.includes(x))||new Set(args).size!==args.length||http&&has('--stdio')||has('--local')&&has('--tunnel')||!http&&(has('--local')||has('--tunnel')))throw new Error('usage: mizan serve [--http [--local|--tunnel] | --stdio]');return;}
+ if(cmd==='serve'||cmd==='admin'){const known=cmd==='admin'?['--local','--tunnel']:['--http','--stdio','--local','--tunnel'],has=x=>args.includes(x);if(args.some(x=>!known.includes(x))||new Set(args).size!==args.length||overHttp(cmd,args)&&has('--stdio')||has('--local')&&has('--tunnel'))throw new Error('usage: mizan serve [--http] [--local|--tunnel]  or  mizan serve [--stdio]');return;}
  if(cmd==='check'||cmd==='doctor'){if(args.length>1||args[0]?.startsWith('-'))throw new Error(`usage: mizan ${cmd} [POLICY]`);return;}
  if(cmd==='config'){if(!['show','edit'].includes(args[0])||args.length>2||args[1]?.startsWith('-'))throw new Error('usage: mizan config show|edit [POLICY]');return;}
  if(cmd==='policy'){if(args[0]==='set'){if(args.length!==3||!/^[a-z]+(\.[A-Za-z]\w*){0,2}$/.test(args[1]))throw new Error('usage: mizan policy set KEY JSON, for example: mizan policy set shell.container.memoryMb 256');return;}if(args[0]==='diff'){if(args.length!==2||args[1].startsWith('-'))throw new Error('usage: mizan policy diff NEWFILE');return;}if(args[0]!=='explain'||args.length<2||args.length>3||args.slice(1).some(x=>x.startsWith('-')))throw new Error('usage: mizan policy explain PATH [POLICY]');return;}
@@ -64,7 +65,7 @@ function init(args){const target=policyPath();const root=path.resolve(option(arg
 // AI-assisted change (Claude): dry-run of the path guard; reads no file contents.
 function explain(p,target){const check=write=>{if(write&&!p.fs.allowWrite)return{allowed:false,reason:'write_disabled'};try{resolveSafe(p,target,{write,allowMissing:true,allowRoot:!write});return{allowed:true};}catch(e){return{allowed:false,reason:e.message};}};return{path:target,read:check(false),write:check(true)};}
 function readPolicyText(file){try{return fs.readFileSync(file,'utf8');}catch(e){if(e.code==='ENOENT')throw new Error(`there is no policy at ${file} yet. Create one with: ${COMMAND} serve --http  or  ${COMMAND} init`);throw e;}}
-function setPolicy(key,text){const target=policyPath(),prior=readPolicyText(target),raw=JSON.parse(prior),parts=key.split('.');let value;try{value=JSON.parse(text);}catch{throw new Error('the value must be JSON: true, 8788, "text" or ["a","b"]');}let at=raw;for(const part of parts.slice(0,-1)){if(!Object.hasOwn(at,part))at[part]={};at=at[part];if(!at||typeof at!=='object'||Array.isArray(at))throw new Error(`${part} is not a section`);}at[parts.at(-1)]=value;validatePolicy(raw);fs.writeFileSync(`${target}.bak-${Date.now()}`,prior,{mode:0o600,flag:'wx'});const temp=`${target}.tmp-${process.pid}`;fs.writeFileSync(temp,JSON.stringify(raw,null,2)+'\n',{mode:0o600,flag:'wx'});fs.renameSync(temp,target);console.log(`Saved ${key} to ${target}. Restart the server to apply.`);}
+function setPolicy(key,text){const target=policyPath(),prior=readPolicyText(target),raw=JSON.parse(prior),parts=key.split('.');let value;try{value=JSON.parse(text);}catch{throw new Error('the value must be JSON: true, 8788, "text" or ["a","b"]');}if(isRetired(key))throw new Error(key==='admin.tunnel'?`admin.tunnel is gone. A public address opens only with: ${COMMAND} serve --http --tunnel`:`${key} belongs to a removed feature`);let at=raw;for(const part of parts.slice(0,-1)){if(!Object.hasOwn(at,part))at[part]={};at=at[part];if(!at||typeof at!=='object'||Array.isArray(at))throw new Error(`${part} is not a section`);}at[parts.at(-1)]=value;validatePolicy(raw);fs.writeFileSync(`${target}.bak-${Date.now()}`,prior,{mode:0o600,flag:'wx'});const temp=`${target}.tmp-${process.pid}`;fs.writeFileSync(temp,JSON.stringify(raw,null,2)+'\n',{mode:0o600,flag:'wx'});fs.renameSync(temp,target);console.log(`Saved ${key} to ${target}. Restart the server to apply.`);}
 // AI-assisted change (Claude): `mizan config edit`. The editor only touches a private draft;
 // the live policy is replaced after the draft passes validation.
 function openEditor(file){
@@ -120,11 +121,11 @@ async function main(argv){const [cmd=process.stdin.isTTY?'help':'serve',...rest]
  if(cmd==='doctor'){const p=load(args[0]);const auditFile=p.audit.file||path.join(STATE,'audit.jsonl');let audit={ok:true,entries:0,note:'not started yet'};try{audit=verifyAuditFile(auditFile);}catch(e){if(e.code!=='ENOENT')audit={ok:false,reason:e.message};}const report={runtime:{node:process.version,minimum:'22'},policy:{profile:p.profile,roots:p.roots,findings:lintPolicy(p)},capabilities:{writes:p.fs.allowWrite,shell:p.shell.enabled,shellIsolation:p.shell.enabled?isolationOf(p):null,network:p.network.enabled,localAccounts:p.oauth.localAccounts,githubOAuth:Boolean(p.oauth.githubClientId&&process.env.MIZAN_GITHUB_CLIENT_SECRET)},audit:{file:auditFile,...audit},stateDir:STATE};console.log(JSON.stringify(report,null,2));return audit.ok?0:1;}
  if(cmd==='audit'){const [sub,file,...flags]=args;if(!file)throw new Error('usage: mizan audit verify FILE [--expect-head HASH] | checkpoint FILE');const v=verifyAuditFile(path.resolve(file),option(flags,'--expect-head'));console.log(JSON.stringify(sub==='checkpoint'?{entries:v.entries,head:v.head,verified:v.ok,warning:'Store this checkpoint outside the audited machine.'}:sub==='verify'?v:{error:'unknown audit command'},null,2));return v.ok&&['verify','checkpoint'].includes(sub)?0:2;}
  if(cmd==='hash-password'){const password=await readPassword('Password (12 or more characters): ');if(Buffer.byteLength(password)<12)throw new Error('password must be at least 12 bytes');const salt=crypto.randomBytes(16),digest=await scrypt(password,salt,32,{N:32768,r:8,p:1,maxmem:64*1024*1024});console.log(`scrypt$${salt.toString('base64url')}$${digest.toString('base64url')}`);return 0;}
- if(cmd==='admin'||(cmd==='serve'&&args.includes('--http'))){
+ if(overHttp(cmd,args)){
   if(!process.env.MIZAN_CONFIG&&!process.env.MIZAN_ROOTS&&!fs.existsSync(policyPath())){writeStarterPolicy(policyPath(),STATE);console.error(`Created ${policyPath()}`);}
   return await serveHttp(load(),{stateDir:STATE,tunnel:args.includes('--tunnel')?true:args.includes('--local')?false:undefined});
  }
- if(cmd==='serve'||cmd==='stdio'){const p=load();if(process.stdin.isTTY)console.error(`Waiting for an MCP client on stdin (Ctrl+C stops). For an address to paste into Claude or ChatGPT, run: ${COMMAND} serve --http`);const audit=new AuditLog(p.audit.file||path.join(STATE,'audit.jsonl'),p.audit);const engine=new ToolEngine(p,audit);startStdio(engine);for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>{engine.dispose();process.exit(0);});return await new Promise(resolve=>process.stdin.once('end',()=>{engine.dispose();resolve(0);}));}
+ if(cmd==='serve'||cmd==='stdio'){const p=load();if(process.stdin.isTTY)console.error(`Waiting for an MCP client on stdin (Ctrl+C stops). For an address to paste into Claude or ChatGPT, run: ${COMMAND} serve --http --tunnel${process.env.npm_command?'\nDid you type options? "npm exec" and "npm start" keep them for themselves unless a separate -- stands before them. npx passes them on.':''}`);const audit=new AuditLog(p.audit.file||path.join(STATE,'audit.jsonl'),p.audit);const engine=new ToolEngine(p,audit);startStdio(engine);for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>{engine.dispose();process.exit(0);});return await new Promise(resolve=>process.stdin.once('end',()=>{engine.dispose();resolve(0);}));}
  throw new Error(`unknown command: ${cmd}`);
 }
 main(process.argv.slice(2)).then(code=>{if(code!==undefined)process.exitCode=code;}).catch(e=>{console.error(`mizan: ${e.message}`);process.exitCode=2;});

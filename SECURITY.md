@@ -27,7 +27,7 @@ Without bubblewrap there is no such separation; the server says so at the start,
 
 ## The public address
 
-`serve --http` listens on this computer only and makes it reachable through a Cloudflare tunnel. Cloudflare ends the HTTPS connection and can therefore see the traffic. The same is true for every other proxy in front of Mizan. Requests with a different `Host` are refused.
+`serve --http` listens on this computer only. With `--tunnel` it is also reachable through a Cloudflare tunnel. Cloudflare ends the HTTPS connection and can therefore see the traffic. The same is true for every other proxy in front of Mizan. Requests with a different `Host` are refused.
 
 On a server that listens on `0.0.0.0`, such as the Fly.io setup, `/admin` is public and protected only by `MIZAN_ADMIN_PASSWORD`. Without that variable `/admin` does not exist.
 
