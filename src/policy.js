@@ -6,7 +6,7 @@ import {toolDefinitions} from './tools.js';
 const ROOT_KEYS = new Set(['profile','roots','fs','shell','network','audit','oauth','admin','session','tools','transfer']);
 const ALLOWED = {
   fs: new Set(['maxReadBytes','maxWriteBytes','maxEntries','allowWrite','denyRead','denyWrite','sensitiveGlobs','persistUndo']),
-  shell: new Set(['enabled','allowCommands','timeoutMs','maxOutputBytes','maxConcurrent','envAllow','backgroundTimeoutMs','denyCommands','denyArgs']),
+  shell: new Set(['enabled','allowCommands','timeoutMs','maxOutputBytes','maxConcurrent','envAllow','backgroundTimeoutMs','denyCommands','denyArgs','container']),
   network: new Set(['enabled','allowDomains','denyDomains','schemes','ports','maxBytes','timeoutMs']),
   audit: new Set(['file','failClosed','maxBytes','rotate']),
   oauth: new Set(['githubClientId','githubScopes','allowedLogins','allowedEmails','requireVerifiedEmail','redirectUris','localAccounts','signup','operators']),
@@ -41,7 +41,7 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
   const p={
     profile:raw.profile ?? DEFAULTS.profile, roots:canonical,
     fs:{maxReadBytes:DEFAULTS.maxReadBytes,maxWriteBytes:DEFAULTS.maxWriteBytes,maxEntries:DEFAULTS.maxEntries,allowWrite:DEFAULTS.allowWrite,denyRead:[],denyWrite:[],sensitiveGlobs:[],persistUndo:true,...(raw.fs??{})},
-    shell:{enabled:DEFAULTS.shellEnabled,allowCommands:[],denyCommands:[],denyArgs:[],timeoutMs:DEFAULTS.shellTimeoutMs,maxOutputBytes:DEFAULTS.shellOutputBytes,maxConcurrent:2,backgroundTimeoutMs:600_000,envAllow:['PATH','HOME','LANG','LC_ALL','TERM'],...(raw.shell??{})},
+    shell:{enabled:DEFAULTS.shellEnabled,allowCommands:[],denyCommands:[],denyArgs:[],timeoutMs:DEFAULTS.shellTimeoutMs,maxOutputBytes:DEFAULTS.shellOutputBytes,maxConcurrent:2,backgroundTimeoutMs:600_000,envAllow:['PATH','HOME','LANG','LC_ALL','TERM'],...(raw.shell??{}),container:{enabled:false,image:'node:22-alpine',memoryMb:512,cpus:1,pidsLimit:128,...(raw.shell?.container??{})}},
     network:{enabled:false,allowDomains:[],denyDomains:['localhost','*.localhost','*.local','*.internal'],schemes:['https'],ports:[443],maxBytes:1_048_576,timeoutMs:10_000,...(raw.network??{})},
     audit:{file:null,failClosed:DEFAULTS.auditFailClosed,maxBytes:64*1024*1024,rotate:true,...(raw.audit??{})},
     oauth:{githubScopes:[...DEFAULTS.githubScopes],allowedLogins:[],allowedEmails:[],requireVerifiedEmail:false,redirectUris:[],localAccounts:false,signup:'invite',operators:[],...(raw.oauth??{})},
@@ -53,6 +53,11 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
   for (const [k,v] of Object.entries({maxReadBytes:p.fs.maxReadBytes,maxWriteBytes:p.fs.maxWriteBytes,maxEntries:p.fs.maxEntries,'shell.timeoutMs':p.shell.timeoutMs,'shell.maxOutputBytes':p.shell.maxOutputBytes,'shell.maxConcurrent':p.shell.maxConcurrent,'admin.port':p.admin.port,'session.ttlSeconds':p.session.ttlSeconds,'audit.maxBytes':p.audit.maxBytes,'network.maxBytes':p.network.maxBytes,'network.timeoutMs':p.network.timeoutMs})) int(v,k);
   if(p.session.ttlSeconds>7*24*60*60||p.fs.maxReadBytes>64*1024*1024||p.fs.maxWriteBytes>16*1024*1024||p.fs.maxEntries>100_000||p.shell.timeoutMs>120_000||p.shell.maxConcurrent>8||p.shell.maxOutputBytes>16*1024*1024||p.network.maxBytes>16*1024*1024||p.network.timeoutMs>60_000)throw new Error('configured resource budget exceeds hard ceiling');
   for (const k of ['denyRead','denyWrite','sensitiveGlobs']) stringArray(p.fs[k],`fs.${k}`);
+  {const c=p.shell.container;if(raw.shell?.container!==undefined)object(raw.shell.container,'shell.container');
+   for(const k of Object.keys(c))if(!['enabled','image','memoryMb','cpus','pidsLimit'].includes(k))throw new Error(`unknown shell.container key: ${k}`);
+   if(typeof c.enabled!=='boolean'||typeof c.image!=='string'||!/^[a-z0-9][a-z0-9._\/:@-]{0,200}$/i.test(c.image))throw new Error('shell.container.enabled or image is invalid');
+   for(const k of ['memoryMb','cpus','pidsLimit'])int(c[k],`shell.container.${k}`);
+   if(c.memoryMb<16||c.memoryMb>16384||c.cpus>32||c.pidsLimit>4096)throw new Error('shell.container limits out of range');}
   for (const k of ['allowCommands','envAllow']) stringArray(p.shell[k],`shell.${k}`);
   for (const k of ['allowDomains','denyDomains']) stringArray(p.network[k],`network.${k}`);
   for (const k of ['allowedLogins','allowedEmails','githubScopes','redirectUris']) stringArray(p.oauth[k],`oauth.${k}`);

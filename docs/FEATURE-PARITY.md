@@ -55,4 +55,4 @@ Mizan's test suite may be run in the Mizan project. Never run code, tests, packa
 
 ## Not ported (0.4.0)
 
-Shell container and workspace egress proxy; login-free and `/c/<key>` public modes; OAuth device flow and GitHub device flow; policy approval workflow; reader app and single-file bundle; ChatGPT plugin templates; Fly deployment, GitHub Actions tunnel and keepalive workflows.
+Workspace egress proxy (the container shell has no network); login-free and `/c/<key>` public modes; GitHub device flow;  reader app and single-file bundle; ChatGPT plugin templates; GitHub Actions tunnel and keepalive workflows.
