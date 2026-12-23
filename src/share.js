@@ -42,7 +42,10 @@ export class ShareStore{
     if(record.expires>now+MAX_TTL_MS+5*60_000)throw new Error('invalid_share_expiry');
     if(this.items.size>=MAX_ITEMS||[...this.items.values()].reduce((n,s)=>n+s.bytes.length,bytes.length)>MAX_TOTAL)throw new Error('share_store_capacity_exceeded');
     this.items.set(id,{id,ownerHash:record.ownerHash,bytes,name:nameSafe,mimeType:record.mimeType,sha256:record.sha256,expires:record.expires});
-   }catch{throw new Error('share_store_corrupt_or_unsafe');}
+   }catch(e){
+    // One bad record must not keep the server from starting. It is set aside, never served.
+    console.error(`mizan: share record ${name} ignored: ${e.message}`);try{fs.renameSync(file,`${file}.ignored`);}catch{}
+   }
   }
  }
  persist(item){if(!this.directory)return;const record={v:1,id:item.id,ownerHash:item.ownerHash,name:item.name,mimeType:item.mimeType,sha256:item.sha256,expires:item.expires,bytes:item.bytes.toString('base64')};atomicWrite(this.recordPath(item.id),Buffer.from(JSON.stringify(record)),{overwrite:false,mode:0o600});}
@@ -52,7 +55,7 @@ export class ShareStore{
  create(policy,owner,{path:input,name,ttl_minutes=10},baseUrl=null){
   if(!policy.fs.allowWrite)throw new Error('write_disabled');this.prune();
   if(this.items.size>=MAX_ITEMS)throw new Error('share_item_limit');
-  const r=resolveSafe(policy,input);const max=Math.min(baseUrl?MAX_FILE:1024*1024,policy.fs.maxReadBytes);const bytes=readRegular(r.absolute,max);if(LIKELY_SECRET.test(bytes.toString('latin1')))throw new Error('possible_secret_detected');
+  const r=resolveSafe(policy,input);const max=Math.min(baseUrl?MAX_FILE:1024*1024,policy.fs.maxReadBytes);const bytes=readRegular(r.absolute,max,r.root);if(LIKELY_SECRET.test(bytes.toString('latin1')))throw new Error('possible_secret_detected');
   if([...this.items.values()].reduce((n,s)=>n+s.bytes.length,bytes.length)>MAX_TOTAL)throw new Error('share_memory_limit');
   const displayName=safeName(name??path.basename(r.absolute));if(!Number.isInteger(ttl_minutes)||ttl_minutes<1||ttl_minutes>60)throw new Error('ttl_minutes_out_of_range');
   let id;for(let attempts=0;attempts<4;attempts++){const candidate=crypto.randomBytes(32).toString('base64url');if(!this.items.has(candidate)&&(!this.directory||!fs.existsSync(this.recordPath(candidate)))){id=candidate;break;}}if(!id)throw new Error('share_id_generation_failed');

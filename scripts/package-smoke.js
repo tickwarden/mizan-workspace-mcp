@@ -39,7 +39,7 @@ try {
     ? path.join(prefix, 'mizan.cmd')
     : path.join(prefix, 'bin', 'mizan');
   const output = run(binary, ['--help'], { cwd: temp });
-  if (!output.includes('Usage:')) throw new Error('Installed CLI did not print its usage information');
+  if (!output.includes('mizan serve --http')) throw new Error('Installed CLI did not print its usage information');
 
   console.log(`Package install smoke test passed: ${pkg.name}@${pkg.version}`);
 } finally {

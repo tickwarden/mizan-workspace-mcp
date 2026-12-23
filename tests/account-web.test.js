@@ -34,19 +34,6 @@ test('invite link, portal dashboard, CSRF, tool toggle and account deletion',asy
   await assert.rejects(accounts.create('ada',PASSWORD),/username_taken/);
 });
 
-test('mizan_operator is visible only to listed operators and needs confirmation',async()=>{
-  process.env.MIZAN_STATE_DIR=tmp();
-  const accounts=new LocalAccounts();await accounts.create('root',PASSWORD);await accounts.create('bob',PASSWORD);
-  const policy=validatePolicy({roots:[tmp()],oauth:{localAccounts:true,operators:['root']}});
-  const operator=new ToolEngine(policy,null,{owner:'local:root'}),other=new ToolEngine(policy,null,{owner:'local:bob'});
-  const call=async(engine,args)=>(await engine.call('mizan_operator',args)).content[0].text;
-  assert.equal(other.definitions().some(x=>x.name==='mizan_operator'),false);
-  assert.match(await call(other,{action:'list'}),/operator_only|tool_unavailable/);
-  assert.match(await call(operator,{action:'remove',user:'bob'}),/confirm_must_equal_username/);
-  assert.match(await call(operator,{action:'remove',user:'bob',confirm:'bob'}),/removed/);
-  assert.equal(accounts.version('bob'),null);
-});
-
 test('open signup is refused together with the shell',()=>{
   assert.throws(()=>validatePolicy({roots:[tmp()],shell:{enabled:true},oauth:{signup:'open'}}),/cannot be combined/);
 });

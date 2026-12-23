@@ -1,5 +1,4 @@
 {
-  "domains": { "enabled": false, "maxPerAccount": 5 },
   "profile": "strict",
   "roots": ["/path/to/your/project"],
   "fs": {
@@ -39,6 +38,5 @@
   },
   "admin": { "host": "127.0.0.1", "port": 8787 },
   "session": { "isolateWorkspaces": true, "ttlSeconds": 3600 },
-  "tools": { "disabled": [] },
-  "transfer": { "sources": [] }
+  "tools": { "disabled": [] }
 }

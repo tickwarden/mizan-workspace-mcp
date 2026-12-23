@@ -13,12 +13,13 @@ export function diffPolicy(before,after,prefix=''){
  return rows;
 }
 
-const TURNS_ON=['fs.allowWrite','shell.enabled','network.enabled','oauth.localAccounts','shell.container.https','domains.enabled'];
+const TURNS_ON=['fs.allowWrite','shell.enabled','network.enabled','oauth.localAccounts','shell.container.https','admin.tunnel'];
 const TURNS_OFF=['audit.failClosed','session.isolateWorkspaces','admin.lockPolicy','oauth.requireVerifiedEmail','shell.container.enabled'];
-const GROWS=['roots','shell.allowCommands','shell.envAllow','network.allowDomains','network.ports','transfer.sources','oauth.operators','oauth.allowedLogins','oauth.allowedEmails','oauth.redirectUris','oauth.githubScopes'];
+const GROWS=['roots','shell.allowCommands','shell.envAllow','network.allowDomains','network.ports','oauth.allowedLogins','oauth.allowedEmails','oauth.redirectUris','oauth.githubScopes'];
 const SHRINKS=['fs.denyRead','fs.denyWrite','fs.sensitiveGlobs','shell.denyCommands','shell.denyArgs','network.denyDomains','tools.disabled'];
 const GUARD=['off','suspect','external'];
 const SIGNUP=['off','invite','first','open'];
+const SANDBOX=['off','auto','require'];
 
 /** Both arguments must be validated policies. Returns the reasons the new one is weaker. */
 export function loosening(before,after){
@@ -30,6 +31,7 @@ export function loosening(before,after){
  if(before.shell.allowCommands.length&&!after.shell.allowCommands.length)out.push('shell.allowCommands is emptied: every command is allowed');
  if(SIGNUP.indexOf(after.oauth.signup)>SIGNUP.indexOf(before.oauth.signup))out.push(`oauth.signup becomes ${after.oauth.signup}`);
  if(before.shell.container.enabled&&after.shell.container.enabled&&before.shell.container.image!==after.shell.container.image)out.push('shell.container.image changes');
+ if(SANDBOX.indexOf(after.shell.sandbox)<SANDBOX.indexOf(before.shell.sandbox))out.push(`shell.sandbox becomes ${after.shell.sandbox}`);
  if(GUARD.indexOf(after.guard.mode)<GUARD.indexOf(before.guard.mode))out.push(`guard.mode becomes ${after.guard.mode}`);
  return out;
 }
