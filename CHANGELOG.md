@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `mizan_shell` takes `command`: one command as text, or an array of commands that run in order until one fails. No shell is involved, so pipes, redirects and `$` expansion are refused, and every command is checked against the rules before the first one runs.
+- `mizan_read` returns PNG, JPEG, GIF and WEBP files as pictures.
+- Clients with MCP Apps show the forms of `mizan_ask` and `mizan_user_input` inside the chat. Answers go from the form straight to the server through `/ui/app/<id>`; the browser link still works.
+
 ## 0.11.0 — 2026-12-24
 
 Personal addresses sign in by themselves:

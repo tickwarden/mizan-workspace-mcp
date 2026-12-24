@@ -80,13 +80,43 @@ export class InputStore{
  revokeOwner(owner){for(const[id,r]of this.items)if(r.owner===owner)this.clear(owner,id);this.secrets.delete(owner);}
  wait(owner,id,ms,signal){const deadline=this.now()+Math.min(120_000,Math.max(0,ms));return new Promise(resolve=>{const check=()=>{clearTimeout(timer);const r=this.items.get(id);if(!r||r.owner!==owner||r.status!=='pending'||this.now()>=deadline||signal?.aborted){cleanup();resolve(r??{id,mode:'input',status:'expired',title:'',expires:this.now()});return;}timer=setTimeout(check,Math.min(250,deadline-this.now()));};const cleanup=()=>{clearTimeout(timer);const set=this.waiters.get(id);set?.delete(check);if(set&&!set.size)this.waiters.delete(id);};let timer;const set=this.waiters.get(id)||new Set();set.add(check);this.waiters.set(id,set);check();});}
  notify(id){const set=this.waiters.get(id);if(!set)return;this.waiters.delete(id);for(const fn of set)fn();}
+ /** What the in-chat view needs to draw a request. Field names are the ones submit() reads. */
+ form(r,baseUrl){
+  const base={title:r.title,details:r.details,submitUrl:`${baseUrl}/ui/app/${r.id}`};
+  if(r.mode==='ask'){
+   const fields=[],hint=r.min&&r.max?`Choose ${r.min} to ${r.max}.`:r.min?`Choose at least ${r.min}.`:r.max?`Choose at most ${r.max}.`:'';
+   if(r.options.length)fields.push({name:'selected',title:'Options',choices:r.options,multiple:r.multi,default:r.default});
+   if(r.allowCustom)fields.push({name:'custom',title:r.options.length?'Other answer':'Your answer',kind:'string',default:r.options.length?undefined:r.default});
+   return{...base,hint,skippable:r.skippable,fields};
+  }
+  const boolean=[{value:'true',label:'true'},{value:'false',label:'false'}];
+  const fields=(r.fields||[{...r,name:'value',title:r.title,required:Boolean(r.choices)}]).map(({name,title,kind,secret,required,choices,multiple,default:preset,placeholder,help,min,max,pattern})=>({name:`field_${name}`,title,kind,secret,required,choices:choices||(kind==='boolean'?boolean:undefined),multiple,default:preset,placeholder,help,min,max,pattern}));
+  return{...base,submitLabel:r.submitLabel,fields};
+ }
+ /** Submissions of the in-chat view. It runs on the client's own origin, so CORS is open here: the random
+  * request id is what authorizes, no cookie is read, and only the status of the request is answered. */
+ async handleApp(req,res,id){
+  const send=(status,body)=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','access-control-allow-origin':'*'});res.end(JSON.stringify(body));return true;};
+  if(req.method!=='POST')return send(405,{error:'method_not_allowed'});
+  const r=this.items.get(id);if(!r||r.expires<=this.now())return send(410,{error:'request_expired'});if(r.status!=='pending')return send(409,{error:'input_request_closed'});
+  try{
+   if(!/^application\/x-www-form-urlencoded(?:\s*;|$)/i.test(req.headers['content-type']||''))return send(415,{error:'unsupported_form_encoding'});
+   const data=await formBody(req);if(!data){res.setHeader('connection','close');return send(413,{error:'answer_too_long'});}
+   // The body took time to arrive: another submission may have closed the request meanwhile.
+   if(r.status!=='pending')return send(409,{error:'input_request_closed'});
+   if(!this.finish(r,data.get('_action')))this.submit(id,data);
+   return send(200,{status:r.status});
+  }catch(e){return send(400,{error:String(e.message)});}
+ }
+ /** Skip and cancel, for both kinds of page. */
+ finish(r,action){if(action!=='cancel'&&!(action==='skip'&&r.skippable))return false;r.status=action==='skip'?'skipped':'cancelled';this.notify(r.id);return true;}
  async handle(req,res,pathname,expectedOrigin){
-  const m=/^\/ui\/input\/([A-Za-z0-9_-]{32})$/.exec(pathname);if(!m)return false;const id=m[1],r=this.items.get(id);const headers={'cache-control':'no-store','referrer-policy':'same-origin','x-content-type-options':'nosniff','x-frame-options':'DENY','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"};const send=(status,body)=>{res.writeHead(status,{'content-type':'text/html; charset=utf-8',...headers});res.end(body);return true;};
+  const m=/^\/ui\/(input|app)\/([A-Za-z0-9_-]{32})$/.exec(pathname);if(!m)return false;if(m[1]==='app')return this.handleApp(req,res,m[2]);const id=m[2],r=this.items.get(id);const headers={'cache-control':'no-store','referrer-policy':'same-origin','x-content-type-options':'nosniff','x-frame-options':'DENY','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"};const send=(status,body)=>{res.writeHead(status,{'content-type':'text/html; charset=utf-8',...headers});res.end(body);return true;};
   if(!r||r.expires<=this.now())return send(410,page('Request expired','<h1>Request expired</h1><p class="muted">Return to the MCP conversation and ask again.</p>'));if(r.status!=='pending')return send(409,page('Already answered','<h1>This request is already closed.</h1>'));if(req.method==='GET')return send(200,this.render(r));if(req.method!=='POST'){res.writeHead(405,{...headers,allow:'GET, POST'});res.end();return true;}
   const origin=req.headers.origin;if(origin){const current=expectedOrigin||`${req.socket.encrypted?'https':'http'}://${req.headers.host}`;if(!URL.canParse(origin)||new URL(origin).origin!==current)return send(403,page('Request refused','<h1>Origin check failed</h1>'));}
   try{
    if(!/^application\/x-www-form-urlencoded(?:\s*;|$)/i.test(req.headers['content-type']||''))return send(415,page('Unsupported form','<h1>Unsupported form encoding</h1>'));const data=await formBody(req);if(!data){res.setHeader('connection','close');return send(413,page('Answer too long','<h1>The answer is too long</h1><p><a href="">Back to the form</a></p>'));}
-   const action=data.get('_action');if((action==='cancel'||action==='skip'&&r.skippable)&&r.status==='pending'){r.status=action==='skip'?'skipped':'cancelled';this.notify(id);return send(200,action==='skip'?page('Skipped','<h1>Question skipped</h1><p class="muted">Return to the MCP conversation.</p>'):page('Cancelled','<h1>Response cancelled</h1><p class="muted">Return to the MCP conversation.</p>'));}
+   const action=data.get('_action');if(r.status==='pending'&&this.finish(r,action)){return send(200,action==='skip'?page('Skipped','<h1>Question skipped</h1><p class="muted">Return to the MCP conversation.</p>'):page('Cancelled','<h1>Response cancelled</h1><p class="muted">Return to the MCP conversation.</p>'));}
    this.submit(id,data);return send(200,page('Submitted','<h1>Response submitted</h1><p class="muted">Return to the MCP conversation. The answer is single-use and will not be shown on this page again.</p>'));
   }catch(e){return send(400,this.render(r,String(e.message)));}
  }

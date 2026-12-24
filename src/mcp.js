@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import {advertised} from './tools.js';
+import {FORM_URI} from './app-ui.js';
 const VERSION=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 export const PROTOCOL='2025-11-25';
 export const SUPPORTED_PROTOCOLS=new Set(['2024-11-05','2025-03-26','2025-06-18','2025-11-25']);
@@ -22,7 +23,7 @@ export function createMcpHandler(engine,{serverName='mizan-workspace-mcp',versio
     case 'resources/list': return {jsonrpc:'2.0',id,result:{resources:engine.shareResources?.()??[]}};
     case 'resources/read':{
       const uri=params.uri;if(typeof uri!=='string')return jsonrpcError(id,-32602,'resources/read requires a uri');
-      try{return{jsonrpc:'2.0',id,result:{contents:[engine.readShareResource(uri)]}};}catch{return jsonrpcError(id,-32002,'Resource not found or not authorized');}
+      try{return{jsonrpc:'2.0',id,result:{contents:[uri===FORM_URI?engine.readFormResource():engine.readShareResource(uri)]}};}catch{return jsonrpcError(id,-32002,'Resource not found or not authorized');}
     }
     case 'prompts/list': return {jsonrpc:'2.0',id,result:{prompts:[]}};
     default: return jsonrpcError(id,-32601,`Method not found: ${message.method}`);

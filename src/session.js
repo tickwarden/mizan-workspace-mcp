@@ -10,6 +10,7 @@ import {imageSearch} from './image-search.js';
 import {READ_ONLY,validateToolArguments} from './definitions.js';
 import {page} from './excerpt.js';
 import {cut,onlyOne,since as timeOf} from './util.js';
+import {FORM_META,formResource} from './app-ui.js';
 
 const VERSION=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 const DAY=86_400_000,HOUR=3_600_000,MAX_NOTES=500,MAX_NOTE_BYTES=4000;
@@ -158,11 +159,14 @@ export const sessionTools={
   const{inputs,inputOwner:owner,inputBaseUrl:base}=this,action=args.action??(args.request_id?'get':'create'),id=args.request_id,wait=args.wait_seconds??0;
   if(action==='list')return{requests:inputs.list(owner)};if(action==='cancel')return inputs.cancel(owner,id);if(action==='clear')return{cleared:inputs.clear(owner,id)};
   if(args.to_vars)this._require('mizan_add_var');
-  if(action==='create'){if(wait)throw new Error('create_returns_link_before_waiting; call get with wait_seconds after showing it');const created=inputs.create(owner,base,args,{mode});if(args.to_vars)inputs.get(owner,created.request_id).toVars=true;return{...created,message:`Open this one-time form, then poll request_id ${created.request_id}.`};}
+  if(action==='create'){if(wait)throw new Error('create_returns_link_before_waiting; call get with wait_seconds after showing it');const created=inputs.create(owner,base,args,{mode});if(args.to_vars)inputs.get(owner,created.request_id).toVars=true;const value={...created,message:`If the chat does not show the form, give the user the url. Then call again with request_id ${created.request_id} and wait_seconds.`};
+   // _meta is for the form view; clients do not put it into the context of the model.
+   return{content:[{type:'text',text:JSON.stringify(value)}],_meta:{[FORM_META]:inputs.form(inputs.get(owner,created.request_id),base)}};}
   let r=inputs.get(owner,id);if(wait&&r.status==='pending')r=await inputs.wait(owner,r.id,wait*1000);
   const answer={...inputs.view(r),...(r.status==='pending'?{url:`${base}/ui/input/${r.id}`}:{})};if(r.status!=='ready'||!(args.to_vars??r.toVars))return answer;
   try{const rows=Object.entries(inputs.open(r)).map(([name,value])=>({name,value}));return{...answer,variables:rows.length?this._setVars(rows,{overwrite:true}):[]};}catch(e){return{...answer,variables_error:e.message};}
  },
+ readFormResource(){if(this._unavailable('mizan_ask')&&this._unavailable('mizan_user_input'))throw new Error('form_resource_unavailable');return formResource(this.inputBaseUrl);},
  _mizan_ask(args){return this._inputAction('ask',args);},
  _mizan_user_input(args){return this._inputAction('input',args);},
 };

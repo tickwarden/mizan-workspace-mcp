@@ -32,7 +32,7 @@ Every tool with the options that go beyond its basic use. The basic use is in th
 
 | Tool | Options |
 |---|---|
-| `mizan_shell` | `stdin` · `env` for this command only · `grep` only lines with a text · `keep` start or end of long output · `merge_stderr` in the order it came · `save_output` all of it to a file |
+| `mizan_shell` | `command` one text or an array of up to 16, instead of `argv` · `stdin` · `env` for this command only · `grep` only lines with a text · `keep` start or end of long output · `merge_stderr` in the order it came · `save_output` all of it to a file |
 | `mizan_jobs` | `wait_seconds` · `until` a text appears · `new_only` skips what was seen · `grep` · `action: signal` with `signal` · `action: clear` |
 | `mizan_add_var` | `vars` several at once · `append` · `from_file` · `random` a value nobody sees · `ttl_seconds` · `note` |
 | `mizan_list_vars` | `query` · `details` · `hash` compares values without showing them · `check` which names are missing · `format` as an `.env` template · `sort` |

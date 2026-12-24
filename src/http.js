@@ -131,7 +131,7 @@ export async function startHttpServer(basePolicy,{host=basePolicy.admin.host,por
    if(u.pathname==='/device')return await device.verify(req,res,u,resourceBase,formBody);
    if(u.pathname==='/device_authorization'&&req.method==='POST')return device.authorize(req,res,await formBody(req),resourceBase);
    if(u.pathname.startsWith('/share/')&&shares.download(req,res,u.pathname))return;
-   if(u.pathname.startsWith('/ui/input/')&&await inputs.handle(req,res,u.pathname,resourceBase))return;
+   if((u.pathname.startsWith('/ui/input/')||u.pathname.startsWith('/ui/app/'))&&await inputs.handle(req,res,u.pathname,resourceBase))return;
    const lc=LC_PATH.exec(u.pathname);
    if(u.pathname==='/mcp'||lc){
     // Somebody opened the address in a browser to see whether it works. MCP clients never ask for HTML.

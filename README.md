@@ -88,7 +88,7 @@ With only `MIZAN_ROOTS`, Mizan is read-only. Set `MIZAN_CONFIG` to a policy file
 | `mizan_shell` `mizan_jobs` | Run programs, also in the background. |
 | `mizan_fetch` `mizan_fetch_html` `mizan_image_search` | Read public HTTPS pages; find images on Wikimedia Commons. |
 | `mizan_share` | A download link for one file, for 1 to 60 minutes. |
-| `mizan_ask` `mizan_user_input` | Ask the user in a one-time browser form. Secret answers never reach the model. |
+| `mizan_ask` `mizan_user_input` | Ask the user in a one-time form, shown in the chat by clients with MCP Apps and in the browser otherwise. Secret answers never reach the model. |
 | `mizan_add_var` `mizan_list_vars` `mizan_delete_var` | Variables for commands of this session. |
 | `mizan_memory` `mizan_schedule` | Notes that last; a delayed read-only call. |
 | `mizan_workspace` `mizan_new_environment` | Older workspaces and separate environments of an account: list, switch, delete. |
