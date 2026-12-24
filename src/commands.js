@@ -11,6 +11,7 @@ import {openEgress} from './egress.js';
 import {Output,outputs} from './excerpt.js';
 import {compileGlob} from './glob.js';
 import {cut,onlyOne,stamp,utf8} from './util.js';
+import {splitCommand} from './command-line.js';
 
 const MAX_VALUE=4096,MAX_VARS=32,LETTERS='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 const keyOf=name=>String(name).trim().toUpperCase();
@@ -65,16 +66,22 @@ export const commandTools={
  },
 
  /** The checks before a command, also used by the preflight of a call. */
- _shellArguments({argv,cwd='.',env={},timeout_ms,max_output_bytes,background=false,save_output}){
+ _shellArguments({argv,command,cwd='.',stdin,env={},timeout_ms,max_output_bytes,background=false,save_output}){
   const{shell}=this.policy,cap=background?shell.backgroundTimeoutMs:shell.timeoutMs;
-  if(!argv[0]||/[\\/]/.test(argv[0])||argv.some(x=>x.includes('\0')))throw new Error('invalid_argv');
-  checkCommand(shell,argv);
+  if(!onlyOne({argv,command},'argv','command'))throw new Error('command_required: give command or argv');
+  const commands=argv?[argv]:[command].flat().map(splitCommand);
+  if(commands.length>1&&(background||stdin!==undefined||save_output!==undefined))throw new Error('several_commands_cannot_use: background, stdin, save_output');
+  // Every command is checked before the first one runs.
+  for(const words of commands){
+   if(!words[0]||/[\\/]/.test(words[0])||words.length>64||words.some(x=>x.includes('\0')))throw new Error('invalid_argv');
+   checkCommand(shell,words);
+  }
   for(const[name,value]of Object.entries(env)){checkVariable(shell,name);if(typeof value!=='string'||value.includes('\0')||Buffer.byteLength(value)>MAX_VALUE)throw new Error(`invalid_variable_value: ${name}`);}
   const directory=resolveSafe(this.policy,cwd,{allowRoot:true});if(!fs.statSync(directory.absolute).isDirectory())throw new Error('cwd_is_not_a_directory');
   if(timeout_ms>cap)throw new Error('timeout_exceeds_policy');
   if(max_output_bytes>shell.maxOutputBytes)throw new Error('output_limit_exceeds_policy');
   if(save_output!==undefined){this._require('mizan_write');resolveSafe(this.policy,save_output,{write:true,allowMissing:true});}
-  return{directory,timeout:timeout_ms??cap,limit:Math.min(max_output_bytes??8000,shell.maxOutputBytes,this.policy.tools.maxResultChars)};
+  return{commands,directory,timeout:timeout_ms??cap,limit:Math.min(max_output_bytes??8000,shell.maxOutputBytes,this.policy.tools.maxResultChars)};
  },
  _shellEnvironment(inheritVars,inheritUserInput){
   const env={},vars=this._liveVars();
@@ -89,8 +96,22 @@ export const commandTools={
   for(const[name,value]of Object.entries(env))if(value.includes('\0'))throw new Error(`variable_contains_nul:${name}`);
   return env;
  },
- async _mizan_shell({argv,cwd='.',stdin,env:extra={},inherit_vars=[],inherit_user_input=false,timeout_ms,max_output_bytes,grep,keep='both',merge_stderr=false,save_output,background=false}){
-  const{directory,timeout,limit}=this._shellArguments({argv,cwd,env:extra,timeout_ms,max_output_bytes,background,save_output});
+ async _mizan_shell(args){
+  const plan=this._shellArguments({...args,env:args.env??{}}),{commands}=plan;
+  if(commands.length===1)return this._runProgram(commands[0],plan,args);
+  // The call was counted once; every further command counts too.
+  for(let i=1;i<commands.length;i++)this._spendBudget('mizan_shell');
+  // The commands share the time and the room for output of one call.
+  const end=Date.now()+plan.timeout,limit=Math.max(200,Math.floor(plan.limit/commands.length)),results=[];
+  for(const argv of commands){
+   const timeout=end-Date.now();if(timeout<=0)break;
+   let result;try{result=await this._runProgram(argv,{...plan,timeout,limit},args);}catch(e){result={error:String(e.message)};}
+   results.push({command:cut(argv.join(' '),300),...result});
+   if(result.exit_code!==0)break;
+  }
+  return{results,...(results.length<commands.length?{not_run:commands.length-results.length}:{})};
+ },
+ async _runProgram(argv,{directory,timeout,limit},{stdin,env:extra={},inherit_vars=[],inherit_user_input=false,grep,keep='both',merge_stderr=false,save_output,background=false}){
   // When a form expires, its secrets are no longer masked in the output. A background command could outlive it.
   if(background&&inherit_user_input)throw new Error('background_cannot_inherit_user_input');if(grep==='')throw new Error('grep_is_empty');
   const env={...this._shellEnvironment(inherit_vars,inherit_user_input),...extra},{container}=this.policy.shell,box=container.enabled?`mizan-${crypto.randomBytes(8).toString('hex')}`:null;

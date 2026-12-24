@@ -6,6 +6,7 @@ import {assertMovable,atomicWrite,isSensitivePath,looksLikeCredential,pinned,rea
 import {compileGlob} from './glob.js';
 import {RegexSearch} from './regex-search.js';
 import {walkWorkspace} from './gitignore.js';
+import {imageType,MAX_IMAGE_BYTES} from './image-file.js';
 import {listSources,sourceFiles,readSource} from './transfer.js';
 import {page} from './excerpt.js';
 import {around,cut,freeName,hidden,isText,lines,nameFilter,onlyOne,stamp,utf8} from './util.js';
@@ -96,12 +97,29 @@ export const fileTools={
  _mizan_read({path:input,paths,...options}){
   if(input!==undefined&&paths)throw new Error('choose_one_of: path, paths');const names=paths??(input===undefined?null:[input]);if(!names)throw new Error('path_required');
   let room=this.policy.tools.maxResultChars;if(names.length===1)return this._readOne(names[0],options,room);
-  // Short files leave their share of the room to the ones after them.
-  return names.map((name,i)=>{let text;try{text=this._readOne(name,options,Math.max(200,Math.floor(room/(names.length-i))));if(typeof text!=='string')text=JSON.stringify(text);}catch(e){text=`ERROR: ${e.message}`;}room-=text.length;return`=== ${name} ===\n${text}`;}).join('\n\n');
+  // Short files leave their share of the room to the ones after them. Pictures follow their own heading.
+  const content=[];let parts=[],pictureRoom=MAX_IMAGE_BYTES;
+  const flush=()=>{if(parts.length)content.push({type:'text',text:parts.join('\n\n')});parts=[];};
+  for(const[i,name]of names.entries()){
+   let text,picture;
+   try{
+    const value=this._readOne(name,options,Math.max(200,Math.floor(room/(names.length-i))),pictureRoom);
+    if(value?.content){[{text},picture]=value.content;pictureRoom-=Buffer.byteLength(picture.data,'base64');}
+    else text=typeof value==='string'?value:JSON.stringify(value);
+   }catch(e){text=`ERROR: ${e.message}`;}
+   room-=text.length;parts.push(`=== ${name} ===\n${text}`);if(picture){flush();content.push(picture);}
+  }
+  if(!content.length)return parts.join('\n\n');
+  flush();return{content};
  },
- _readOne(input,{start_line=1,end_line,start_char=0,tail,find,context=2,numbers=false,encoding='utf8',info=false},max){
+ _readOne(input,{start_line=1,end_line,start_char=0,tail,find,context=2,numbers=false,encoding='utf8',info=false},max,pictureRoom=MAX_IMAGE_BYTES){
   const r=resolveSafe(this.policy,input),bytes=readRegular(r.absolute,this.policy.fs.maxReadBytes,r.root),hash=sha256(bytes);
   if(info){const st=fs.statSync(r.absolute),text=isText(bytes);return{path:r.relative,bytes:bytes.length,...(text?{lines:lines(bytes.toString('utf8')).length}:{}),text,modified:stamp(st.mtimeMs),executable:(st.mode&0o100)!==0,sha256:hash};}
+  const mimeType=encoding==='utf8'?imageType(bytes):null;
+  if(mimeType){
+   if(bytes.length>pictureRoom)throw new Error('image_too_large: make a smaller copy, or read it with encoding base64 in parts');
+   return{content:[{type:'text',text:`${r.relative}: ${mimeType}, ${bytes.length} bytes\n[sha256=${hash}]`},{type:'image',mimeType,data:bytes.toString('base64')}]};
+  }
   if(encoding==='base64'||encoding==='hex'){const whole=bytes.toString(encoding),part=whole.slice(start_char,start_char+Math.floor(max/4)*4),next=start_char+part.length;return`${part}\n${next<whole.length?`[characters ${start_char}-${next-1} of ${whole.length}; go on with start_char:${next}]\n`:''}[sha256=${hash}]`;}
   const all=lines(encoding==='latin1'?bytes.toString('latin1'):encoding==='utf16le'?bytes.toString('utf16le').replace(/^\ufeff/,''):utf8(bytes));
   if(find!==undefined)return`${around(all,find,context,max)}\n[sha256=${hash}]`;
