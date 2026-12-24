@@ -16,6 +16,7 @@ The first start creates everything and prints what to use:
   Address   https://four-random-words-here.trycloudflare.com/mcp
   Username  owner
   Password  xxxxx-xxxxx-xxxxx-xxxxx
+  Or        https://four-random-words-here.trycloudflare.com/lc/…   (signs in without a password)
   Folder    /home/you/project
   Access    read, write, shell, internet
 ```
@@ -23,7 +24,9 @@ The first start creates everything and prints what to use:
 - **Claude:** Settings → Connectors → Add custom connector → paste the address → sign in.
 - **ChatGPT:** turn on Developer mode, create a connector with the address, choose OAuth, sign in.
 
-If the output says `WAIT`, Cloudflare is still publishing the new name. This can take up to 20 minutes. Leave the window open until it says `The address works now`.
+The second address signs in by itself; see [The personal address](#the-personal-address).
+
+Cloudflare needs a moment to publish a new address, usually less than a minute. Mizan prints it once it works. If it then does not load in your browser, the DNS server of your network blocks `trycloudflare.com`; set the DNS server to `1.1.1.1`, or use [a permanent address](#a-permanent-address).
 
 What the first start does:
 
@@ -31,7 +34,7 @@ What the first start does:
 - It creates the account `owner`. Only a hash of the password is saved. For a new one: `mizan account reset owner`.
 - Because of `--tunnel` it opens a free Cloudflare quick tunnel. `cloudflared` is used if installed, else downloaded once and checked against a fixed checksum. No Cloudflare account is needed.
 
-**Whoever has the password can run commands on this computer as you.** To allow less, see [Settings](#settings). Without `--tunnel`, only programs on this computer can reach the server.
+**Whoever has the password or the second address can run commands on this computer as you.** To allow less, see [Settings](#settings). Without `--tunnel`, only programs on this computer can reach the server.
 
 To get the `mizan` command itself, run `npm install --global mizan-workspace-mcp`.
 
@@ -45,6 +48,15 @@ The free address changes when Mizan restarts, and the connector then has to be a
   MIZAN_PUBLIC_URL=https://mcp.example.com mizan serve --http
   ```
 - **A server that is always on.** [deploy/fly/README.md](deploy/fly/README.md) has the steps for Fly.io.
+
+### The personal address
+
+Every account has an address of its own that ends in `/lc/` and a random key. Add it to Claude or ChatGPT instead of `/mcp`, and connecting needs no username and password.
+
+- **Whoever has this address is signed in.** Treat it like a password: do not post it, and do not leave it in screenshots.
+- You find it on `/account`, in `/admin`, or with `mizan account url NAME`.
+- "Replace URL" on `/account`, or `mizan account rotate-url NAME`, makes a new one and ends every sign-in made with the old one. A new password does the same.
+- To ask for the password again, set `oauth.connectorSignIn` to `false`.
 
 ### Without a network: stdio
 
@@ -83,15 +95,15 @@ With only `MIZAN_ROOTS`, Mizan is read-only. Set `MIZAN_CONFIG` to a policy file
 | `mizan_stop` | End the work: stops background commands and schedules, forgets variables and form answers, and asks the client to end the conversation. Files stay. |
 | `mizan_status` `mizan_audit_export` | What is allowed; the signed-in account's own log. |
 
-Tools that the policy does not allow are not offered. On `/account`, each user can switch off more of them.
+[TOOLS.md](TOOLS.md) has the options of every tool. Tools that the policy does not allow are not offered. On `/account`, each user can switch off more of them; that also saves tokens, because the client reads the list of tools in every conversation.
 
 ### Backups
 
 `mizan_workspace_backup` with `action: create` saves file contents, modes, empty folders, symlinks and hidden files such as `.git` and `.env`. Unchanged contents are stored once.
 
 - Skipped, and named in the result: dependency folders such as `node_modules` (add `include_dependencies: true`), files the policy blocks, and sockets or devices. The trash is never included.
-- The newest 16 backups are kept. One backup holds up to 512 MB and 50,000 entries.
-- `mizan_workspace_restore` first shows what would change. With `confirm: true` it verifies every file, saves the versions it is about to replace in a new backup, then restores. Files that are not in the backup stay. `only_missing: true` replaces nothing.
+- The newest 16 backups are kept, and pinned ones. One backup holds up to 512 MB and 50,000 entries.
+- `mizan_workspace_restore` first shows what would change. With `confirm: true` it verifies every file, saves the versions it is about to replace in a new backup, then restores. Files that are not in the backup stay, unless `trash_extra` is set. `only_missing: true` replaces nothing.
 - Backups are not automatic, not encrypted, and live in `~/.mizan/backups` on the same disk. Copy that folder elsewhere to survive a disk failure.
 
 ## Settings
@@ -108,6 +120,7 @@ The policy is `~/.mizan/config.json`. Change it with `mizan config edit` or, for
 | `transfer.sources` | Folders outside `roots` from which `mizan_transfer_file` may copy, as full paths: `mizan policy set transfer.sources '["/home/you/Downloads"]'`. They are never changed. |
 | `network.enabled`, `network.allowDomains` | `["*"]` allows every public HTTPS host. |
 | `oauth.localAccounts`, `oauth.signup` | Accounts with a password. Sign-up is by `invite`, for the `first` visitor, `open` or `off`. |
+| `oauth.connectorSignIn` | `true` unless set: the [personal address](#the-personal-address) signs in without a password. |
 | `session.isolateWorkspaces` | `true` gives every account its own empty workspace, `false` lets all accounts work in `roots`. |
 | `admin.host`, `admin.port` | Where the server listens. `mizan serve --local` keeps it on this computer whatever is set here. |
 | `guard.mode` | `external` locks changes for the rest of a conversation once it has read a web page. |
@@ -133,6 +146,6 @@ Create a GitHub OAuth app with the callback `https://YOUR-HOST/oauth/github/call
 ## Clients
 
 - Sign-in is OAuth with PKCE, with dynamic client registration and client metadata documents. Allowed callbacks are those of Claude and ChatGPT, loopback addresses, and entries in `oauth.redirectUris`. Terminal programs can use the device flow at `/device`.
-- MCP versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, over stdio and streamable HTTP. The HTTP event stream only keeps the connection alive; the server sends no notifications on its own. MCP tasks, sampling and elicitation are missing.
+- MCP versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, over stdio and streamable HTTP. The HTTP event stream only keeps the connection alive; the server sends no notifications on its own. Through a quick tunnel there is none, because Cloudflare holds such streams back. MCP tasks, sampling and elicitation are missing.
 
 Run `mizan help` for all commands. See also [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md).

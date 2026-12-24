@@ -31,7 +31,7 @@ function usage(){console.log(`Mizan Workspace MCP
   mizan account add|passwd NAME   Create an account or change its password (asks for the password)
   mizan account reset NAME        Print a new random password
   mizan account remove NAME       End all access of an account
-  mizan account url|rotate-url NAME   Print or replace the personal address of an account
+  mizan account url|rotate-url NAME   Print or replace the personal address, which signs in without a password
 
   mizan init [--root DIR]         Write a strict, read-only starter policy
   mizan config show|edit [POLICY] Print the effective policy, or edit it with "code --wait" (or MIZAN_EDITOR)
@@ -97,7 +97,7 @@ function editPolicy(file){
   console.log(`Saved ${target}. Restart the server to apply.`);
  }finally{if(!keep)fs.rmSync(draft,{force:true});}
 }
-async function account(sub,user){const accounts=new LocalAccounts(STATE);if(sub==='list'){console.log(JSON.stringify(accounts.list(),null,2));return;}if(sub==='invite'){console.log(`One-time invite, valid 24 hours: ${accounts.invite()}`);return;}if(sub==='remove'){accounts.remove(user);console.log('Removed.');return;}if(sub==='url'||sub==='rotate-url'){const key=sub==='url'?accounts.connector(user):accounts.rotateConnector(user);console.log(`${(process.env.MIZAN_PUBLIC_URL||`http://127.0.0.1:${load().admin.port}`).replace(/\/$/,'')}/lc/${key}`);return;}if(sub==='reset'){console.log(`New password for ${user}: ${await accounts.resetPassword(user)}\nOpen sessions of this account end.`);return;}const password=await readPassword(`Password for ${user} (12 or more characters): `);if(sub==='add')await accounts.create(user,password);else await accounts.setPassword(user,password);console.log('Saved.');}
+async function account(sub,user){const accounts=new LocalAccounts(STATE);if(sub==='list'){console.log(JSON.stringify(accounts.list(),null,2));return;}if(sub==='invite'){console.log(`One-time invite, valid 24 hours: ${accounts.invite()}`);return;}if(sub==='remove'){accounts.remove(user);console.log('Removed.');return;}if(sub==='url'||sub==='rotate-url'){const key=sub==='url'?accounts.connector(user):accounts.rotateConnector(user);console.log(`${(process.env.MIZAN_PUBLIC_URL||`http://127.0.0.1:${load().admin.port}`).replace(/\/$/,'')}/lc/${key}`);return;}if(sub==='reset'){console.log(`New password for ${user}: ${await accounts.resetPassword(user)}\nOpen sessions of this account end, and its personal address is replaced (${COMMAND} account url ${user}).`);return;}const password=await readPassword(`Password for ${user} (12 or more characters): `);if(sub==='add')await accounts.create(user,password);else await accounts.setPassword(user,password);console.log('Saved.');}
 // One rule for every command: the named file, MIZAN_CONFIG, MIZAN_ROOTS, then the policy that `init` and the first
 // `serve --http` write. Only without any of these the current folder is used, read-only.
 function load(file){if(file)return loadPolicy(path.resolve(file));if(process.env.MIZAN_CONFIG||process.env.MIZAN_ROOTS||!fs.existsSync(policyPath()))return loadPolicy();return loadPolicy(policyPath());}

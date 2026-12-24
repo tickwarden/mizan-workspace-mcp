@@ -34,26 +34,26 @@ function isIgnored(file,directory,rules){
  return false;
 }
 /**
- * Files and folders below `base`, without following symlinks. `skip(file)` leaves entries out before they count
- * towards `max`, so that a large .git folder does not use up the budget of a search.
+ * Files and folders below `base`, at most `depth` levels down and without following symlinks. `skip(file)` leaves entries
+ * out before they count towards `max`, so that a large .git folder does not use up the budget of a search.
  */
-export function walkWorkspace(root,base,max=5000,{respectGitignore=true,skip=()=>false}={}){
- if(fs.lstatSync(base,{throwIfNoEntry:false})?.isFile())return{items:skip(base)?[]:[base],partial:false};
+export function walkWorkspace(root,base,max=5000,{respectGitignore=true,skip=()=>false,depth=Infinity}={}){
+ const folders=new Set();if(fs.lstatSync(base,{throwIfNoEntry:false})?.isFile())return{items:skip(base)?[]:[base],folders,partial:false};
  const items=[],deadline=Date.now()+BUDGET_MS;let rules=[],visited=0;
  if(respectGitignore){
-  let dir=root;for(const part of path.relative(root,base).split(path.sep).filter(Boolean)){rules=[...rules,...readIgnoreFile(dir)];dir=path.join(dir,part);if(isIgnored(dir,true,rules))return{items,partial:false};}
+  let dir=root;for(const part of path.relative(root,base).split(path.sep).filter(Boolean)){rules=[...rules,...readIgnoreFile(dir)];dir=path.join(dir,part);if(isIgnored(dir,true,rules))return{items,folders,partial:false};}
  }
- const stack=[{dir:base,rules}];
+ const stack=[{dir:base,rules,level:1}];
  while(stack.length){
   const frame=stack.pop();let entries;
   try{const st=fs.lstatSync(frame.dir);if(!st.isDirectory())continue;entries=fs.readdirSync(frame.dir,{withFileTypes:true});}catch{continue;}
   const local=respectGitignore?[...frame.rules,...readIgnoreFile(frame.dir)]:[];
   for(const entry of entries){
    const directory=entry.isDirectory(),file=path.join(frame.dir,entry.name);if(!directory&&!entry.isFile()||skip(file))continue;
-   if(++visited>max||visited%64===0&&Date.now()>deadline)return{items,partial:true};
+   if(++visited>max||visited%64===0&&Date.now()>deadline)return{items,folders,partial:true};
    if(local.length&&isIgnored(file,directory,local))continue;
-   items.push(file);if(directory)stack.push({dir:file,rules:local});
+   items.push(file);if(directory){folders.add(file);if(frame.level<depth)stack.push({dir:file,rules:local,level:frame.level+1});}
   }
  }
- return{items,partial:false};
+ return{items,folders,partial:false};
 }

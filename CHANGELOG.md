@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.11.0 — 2026-12-24
+
+Personal addresses sign in by themselves:
+
+- An address `/lc/<key>` no longer asks for username and password. **It is now as secret as a password; before, it only named the account.** If other people may have seen yours, replace it on `/account` or with `mizan account rotate-url NAME`.
+- Replacing the address ends every sign-in made with it. A new password also replaces the address.
+- `oauth.connectorSignIn: false` brings the password form back.
+
+`--tunnel`:
+
+- The printed address often did not work: Mizan showed it before Cloudflare had published the name, and an early visit made resolvers remember it as missing. Now the name servers of Cloudflare are asked, and the address is printed once a request through it has arrived.
+- An address that does not answer within 90 seconds is replaced by a new one, over HTTP/2 if the network blocks QUIC.
+- Mizan says so when the address works but the DNS server of this computer does not find it.
+- `http://127.0.0.1:8787` works next to the public address. A browser that opens an MCP address gets an explanation instead of an error in JSON. Clients no longer wait for an event stream, which quick tunnels hold back.
+
+Six more options for each of the 34 tools, listed in [TOOLS.md](TOOLS.md). Among them: `mizan_read` reads several files, the end of a file or only the places with a text; `mizan_edit` takes regular expressions and line numbers; `mizan_move` copies; `mizan_shell` takes standard input; `mizan_jobs` waits for a text; `mizan_undo` can redo; `mizan_fetch` returns one section or one JSON value; `mizan_workspace_backup` shows files and differences. The list of tools that a client reads grew from about 3,400 to 6,400 tokens. Tools you do not need can be switched off on `/account`.
+
+Security:
+
+- `mizan_move` could rename a file that `fs.denyRead` blocks and so make it readable, and the preview of `mizan_edit` showed its text.
+- An authorization code that is used again later ends the sign-in it gave.
+
+Fixes:
+
+- Several edits of one file in one `mizan_edit` call: only the last one was kept.
+- `mizan_undo` now also takes back `mizan_mkdir` and `mizan_restore`.
+- An account lost sight of its older workspaces once the server had more than 1,000.
+- With `guard.mode: external`, listing notes and backups was blocked although it changes nothing.
+- A question of more than 200 characters in `mizan_ask` was refused with a misleading error.
+
 ## 0.10.1 — 2026-12-23
 
 - `mizan serve --http` opened a public address without being asked. Only `--tunnel` does that now. The setting `admin.tunnel`, which the first start wrote by itself, is ignored; to keep a public address, start with `mizan serve --http --tunnel`.

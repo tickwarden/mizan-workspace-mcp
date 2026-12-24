@@ -8,6 +8,7 @@ There has been no independent security review.
 
 - **Anyone with the address** can see the sign-in page, `/healthz` and the OAuth metadata, and nothing else.
 - **Anyone signed in** can use every tool the policy allows. The policy of the first `mizan serve --http` allows reading, writing, every command and every public HTTPS host. Give the password only to people and clients you would let use your terminal.
+- **Anyone with a personal `/lc/` address** is signed in as that account, without a password. Before 0.11.0 the address only named the account. Replace it on `/account` if other people may have seen an old one, or set `oauth.connectorSignIn` to `false`.
 - **The model itself** may follow instructions hidden in a file or web page. `guard.mode: external` limits what it can do after reading a page.
 - **Anyone with a `mizan_share` link** can download that one file until it expires.
 
@@ -27,11 +28,11 @@ Without bubblewrap there is no such separation; the server says so at the start,
 
 ## The public address
 
-`serve --http` listens on this computer only. With `--tunnel` it is also reachable through a Cloudflare tunnel. Cloudflare ends the HTTPS connection and can therefore see the traffic. The same is true for every other proxy in front of Mizan. Requests with a different `Host` are refused.
+`serve --http` listens on this computer only. With `--tunnel` it is also reachable through a Cloudflare tunnel. Cloudflare ends the HTTPS connection and can therefore see the traffic. The same is true for every other proxy in front of Mizan. Requests with a different `Host` are refused; with `--tunnel` the local address works as well.
 
 On a server that listens on `0.0.0.0`, such as the Fly.io setup, `/admin` is public and protected only by `MIZAN_ADMIN_PASSWORD`. Without that variable `/admin` does not exist.
 
-Passwords are stored as scrypt hashes, access tokens as SHA-256 hashes. Repeated wrong passwords lock the account for a while. Removing an account or changing its password ends its sessions. A refresh token that is used again after it was replaced ends the sign-in it belongs to.
+Passwords are stored as scrypt hashes, access tokens as SHA-256 hashes. The key of a personal address is stored as it is, because `/account` shows it. It has 192 random bits. It can end up in the history of a browser, and a proxy in front of Mizan can log it. Repeated wrong passwords lock the account for a while. Removing an account or changing its password ends its sessions. Changing the password also replaces the personal address, and replacing that ends the sign-ins made with it. A refresh token or authorization code that is used again later ends the sign-in it belongs to.
 
 ## Network tools
 

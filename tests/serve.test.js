@@ -10,9 +10,10 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {fileURLToPath} from 'node:url';
 import {chooseFolder,randomPassword} from '../src/serve.js';
-import {download,openTunnel} from '../src/tunnel.js';
+import {download,openTunnel,askNameServer,nameFinder,reachable,knownHere} from '../src/tunnel.js';
+import dgram from 'node:dgram';
 
-const cli=fileURLToPath(new URL('../src/cli.js',import.meta.url));
+const cli=fileURLToPath(new URL('../src/cli.js',import.meta.url)),source=name=>JSON.stringify(new URL(`../src/${name}`,import.meta.url).href);
 const freePort=async()=>{const s=net.createServer().listen(0,'127.0.0.1');await once(s,'listening');const{port}=s.address();s.close();await once(s,'close');return port;};
 const temp=t=>{const dir=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'mizan-serve-')));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));return dir;};
 /** The real command in an empty home. `tunnel` is a script that stands in for cloudflared. */
@@ -20,13 +21,15 @@ function computer(t,{tunnel='echo "INF https://quiet-test-name.trycloudflare.com
  const home=temp(t),project=path.join(home,'project'),bin=path.join(home,'bin');fs.mkdirSync(project);fs.mkdirSync(bin);fs.writeFileSync(path.join(bin,'cloudflared'),`#!/bin/sh\n[ "$1" = --version ] && exit 0\n${tunnel}\n`,{mode:0o755});
  const env={PATH:`${bin}:${process.env.PATH}`,HOME:home,USERPROFILE:home};
  const start=(args,extra={},cwd=project)=>{
-  const child=spawn(process.execPath,[cli,...args],{cwd,env:{...env,...extra},stdio:['pipe','pipe','pipe']}),run={child,text:'',done:once(child,'exit').then(([code])=>code)};
+  const child=spawn(process.execPath,Array.isArray(args)?[cli,...args]:['--input-type=module','-e',args],{cwd,env:{...env,...extra},stdio:['pipe','pipe','pipe']}),run={child,text:'',done:once(child,'exit').then(([code])=>code)};
   for(const stream of [child.stdout,child.stderr])stream.on('data',chunk=>{run.text+=chunk;});
   run.until=async(pattern,ms=10_000)=>{for(const end=Date.now()+ms;Date.now()<end;await new Promise(done=>setTimeout(done,30))){const match=pattern.exec(run.text);if(match)return match;if(child.exitCode!==null)break;}throw new Error(`not seen: ${pattern}\n${run.text}`);};
   t.after(()=>{child.kill('SIGKILL');});return run;
  };
  const run=async(args,input,extra)=>{const r=start(args,extra);r.child.stdin.end(input);return{code:await r.done,text:r.text};};
- return{home,project,start,run,config:path.join(home,'.mizan','config.json')};
+ /** `serve --tunnel`, with a stand-in for the question whether the address works. */
+ const tunnelled=(port,works,findsName='async()=>true',policy={})=>start(`import{serveHttp}from ${source('serve.js')};import{validatePolicy}from ${source('policy.js')};process.exitCode=await serveHttp(validatePolicy(${JSON.stringify({profile:'open',roots:[project],oauth:{localAccounts:true},session:{isolateWorkspaces:false},admin:{host:'127.0.0.1',port},...policy})}),{stateDir:${JSON.stringify(path.join(home,'.mizan'))},tunnel:true,waitReachable:${works},findsName:${findsName}});`,{MIZAN_STATE_DIR:path.join(home,'.mizan')});
+ return{home,project,start,run,tunnelled,config:path.join(home,'.mizan','config.json')};
 }
 /** Registers, signs in with a password and calls a tool, as Claude or ChatGPT would. */
 async function connect(base,user,password){
@@ -57,10 +60,27 @@ test('one command on a new computer: "mizan serve -http" gives a working, signed
 });
 test('the public address is announced and accepted; a closed tunnel is opened again',{skip:process.platform==='win32'},async t=>{
  const pc=computer(t,{tunnel:'n=$(cat "$HOME/n" 2>/dev/null || echo 0); echo $((n+1)) > "$HOME/n"; echo "INF https://name-$n.trycloudflare.com" >&2; [ $n = 0 ] && exec sleep 1; exec sleep 60'}),port=await freePort();
- await pc.run(['init']);await pc.run(['policy','set','admin.port',String(port)]);await pc.run(['policy','set','oauth.localAccounts','true']);
- const run=pc.start(['serve','--http','--tunnel']);await run.until(/https:\/\/name-0\.trycloudflare\.com\/mcp/,30_000);await run.until(/The public address closed/,30_000);await run.until(/https:\/\/name-1\.trycloudflare\.com\/mcp/,30_000);
+ const run=pc.tunnelled(port,'async()=>true');await run.until(/https:\/\/name-0\.trycloudflare\.com\/mcp/,30_000);await run.until(/The public address closed/,30_000);await run.until(/https:\/\/name-1\.trycloudflare\.com\/mcp/,30_000);
  const meta=await new Promise((done,fail)=>http.get({host:'127.0.0.1',port,path:'/.well-known/oauth-authorization-server',headers:{host:'name-1.trycloudflare.com'}},async res=>{let text='';for await(const chunk of res)text+=chunk;done(JSON.parse(text));}).on('error',fail));assert.equal(meta.issuer.replace(/\/$/,''),'https://name-1.trycloudflare.com');
- assert.equal(run.text.match(/Password/g).length,1);run.child.kill('SIGINT');assert.equal(await run.done,0);
+ assert.equal(run.text.match(/Password/g).length,1);assert.match(run.text,/Or +https:\/\/name-0\.trycloudflare\.com\/lc\/[\w-]{32} /);assert.doesNotMatch(run.text,/name-1\.trycloudflare\.com\/lc|WAIT|NOTE/);assert.equal((await fetch(`http://127.0.0.1:${port}/`)).status,200);run.child.kill('SIGINT');assert.equal(await run.done,0);
+});
+test('an address is shown only once it works; one that never answers is replaced',{skip:process.platform==='win32'},async t=>{
+ const count='n=$(cat "$HOME/n" 2>/dev/null || echo 0); echo $((n+1)) > "$HOME/n"; echo "$@" >> "$HOME/args"; echo "INF https://name-$n.trycloudflare.com" >&2; exec sleep 60',pc=computer(t,{tunnel:count}),port=await freePort();
+ const run=pc.tunnelled(port,'async url=>{await new Promise(done=>setTimeout(done,300));return url.includes("name-1");}','async()=>false');await run.until(/Waiting until Cloudflare/);assert.doesNotMatch(run.text,/name-0/);await run.until(/https:\/\/name-1\.trycloudflare\.com\/mcp/);assert.match(run.text,/does not answer\. Asking for another one/);assert.doesNotMatch(run.text,/name-0|WAIT/);assert.match(run.text,/NOTE: the address works, but the DNS server of this computer/);
+ const args=fs.readFileSync(path.join(pc.home,'args'),'utf8').trim().split('\n').filter(x=>x!=='--version');assert.doesNotMatch(args[0],/http2/);assert.match(args[1],/--protocol http2/);run.child.kill('SIGTERM');assert.equal(await run.done,0);
+ const never=computer(t,{tunnel:count}),shown=never.tunnelled(await freePort(),'async(url,ms)=>ms>1e6');await shown.until(/WAIT: the address does not work yet/);assert.match(shown.text,/name-2\.trycloudflare\.com\/mcp/);await shown.until(/The address works now: https:\/\/name-2/);
+});
+test('a new name is looked up at the servers that are responsible for it, without leaving a trace elsewhere',async t=>{
+ const server=dgram.createSocket('udp4'),asked=[];let flags=0x84,code=3,answers=[];server.on('message',(m,from)=>{asked.push(m);const head=Buffer.from(m.subarray(0,12));head[2]=flags;head[3]=code;head.writeUInt16BE(answers.length,6);server.send(Buffer.concat([head,m.subarray(12),...answers]),from.port,from.address);});server.bind(0,'127.0.0.1');await once(server,'listening');t.after(()=>server.close());
+ const port=server.address().port,ask=()=>askNameServer('127.0.0.1','a-b.trycloudflare.com',{port,timeoutMs:300}),record=(type,data)=>Buffer.concat([Buffer.from([0xc0,12,0,type,0,1,0,0,1,44,0,data.length]),Buffer.from(data)]);
+ assert.equal(await ask(),null);assert.equal(asked[0][2]&1,0,'no recursion is asked for');code=0;assert.equal(await ask(),null);answers=[record(5,[1,97,0]),record(1,[104,16,1,2])];assert.equal(await ask(),'104.16.1.2');flags=0x80;await assert.rejects(ask(),/responsible/);flags=0x84;code=5;await assert.rejects(ask(),/responsible/);server.removeAllListeners('message');await assert.rejects(ask(),/no answer/);
+});
+test('waiting for the address: name first, then the answer; a silent network ends in time',async()=>{
+ const steps=[],find=async()=>{steps.push('find');return steps.length>2?'104.16.1.2':null;},check=async(url,address)=>{steps.push(address);if(steps.length<6)throw new Error('530');return 200;};
+ assert.equal(await reachable('https://a.trycloudflare.com',5000,()=>true,{find,check,everyMs:1}),true);assert.deepEqual(steps,['find','find','find','104.16.1.2','104.16.1.2','104.16.1.2']);
+ assert.equal(await reachable('https://a.trycloudflare.com',30,()=>true,{find:async()=>{throw new Error('blocked');},check,everyMs:5}),false);assert.equal(await reachable('https://a.trycloudflare.com',5000,()=>false),false);
+ assert.equal(await knownHere('https://a.trycloudflare.com',{tries:2,everyMs:1,lookup:async()=>{throw new Error('ENOTFOUND');}}),false);assert.equal(await knownHere('https://a.trycloudflare.com',{tries:1,lookup:async()=>({address:'0.0.0.0'})}),false);assert.equal(await knownHere('https://a.trycloudflare.com',{lookup:async()=>({address:'104.16.1.2'})}),true);
+ let now=0;const quiet=nameFinder({now:()=>now,ask:async()=>{throw new Error('blocked');}});assert.equal(await quiet('a.trycloudflare.com'),null);
 });
 test('without a tunnel the server keeps running locally and says why',{skip:process.platform==='win32'},async t=>{
  const pc=computer(t,{tunnel:'echo "2026 ERR failed to reach the service" >&2; exit 1'}),port=await freePort();await pc.run(['init']);await pc.run(['policy','set','admin.port',String(port)]);
@@ -109,5 +129,5 @@ test('a download with a wrong checksum is refused and leaves nothing behind',asy
  await download('https://example.test/x',crypto.createHash('sha256').update('content').digest('hex'),target,fetcher);assert.equal(fs.readFileSync(target,'utf8'),'content');
 });
 test('a tunnel program that says nothing is stopped',{skip:process.platform==='win32'},async t=>{
- const dir=temp(t),fake=path.join(dir,'fake');fs.writeFileSync(fake,'#!/bin/sh\nexec sleep 60\n',{mode:0o755});await assert.rejects(openTunnel(fake,1,dir,200),/no answer from Cloudflare/);
+ const dir=temp(t),fake=path.join(dir,'fake');fs.writeFileSync(fake,'#!/bin/sh\nexec sleep 60\n',{mode:0o755});await assert.rejects(openTunnel(fake,1,dir,{timeoutMs:200}),/no answer from Cloudflare/);
 });

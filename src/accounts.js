@@ -11,6 +11,7 @@ const PARAMS={N:16384,r:8,p:1,maxmem:64*1024*1024};
 const name=value=>String(value??'').trim().toLowerCase();
 const FAILS=new Map(); // shared, so an unlock reaches the sign-in path
 const newConnector=()=>crypto.randomBytes(24).toString('base64url');
+const digest=text=>crypto.createHash('sha256').update(String(text)).digest();
 const codeHash=code=>crypto.createHash('sha256').update(String(code??'').toUpperCase().replace(/[^A-Z0-9]/g,'')).digest('hex');
 
 export const ACCOUNT_ERRORS={invalid_username:'The username needs 3 to 32 characters: a-z, 0-9, dot, dash or underscore.',password_needs_12_characters:'A new password needs at least 12 characters.',password_too_long:'The password is too long.',password_contains_username:'The password must not contain the username.',password_needs_two_character_kinds:'Mix letters with numbers or symbols in the password.',invalid_invite:'This invite code is wrong, used or expired.',username_taken:'This username is taken.',account_limit:'This server accepts no more accounts.',invite_required:'New accounts need an invite code.'};
@@ -29,7 +30,6 @@ export class LocalAccounts{
   _load(){try{const st=fs.lstatSync(this.file);if(!st.isFile()||st.nlink!==1)throw new Error('accounts_file_unsafe');const data=JSON.parse(fs.readFileSync(this.file,'utf8'));if(!Array.isArray(data.users)||!Array.isArray(data.invites))throw new Error('accounts_file_invalid');return data;}catch(e){if(e.code==='ENOENT')return{users:[],invites:[]};throw e;}}
   _save(data){fs.mkdirSync(this.dir,{recursive:true,mode:0o700});atomicWrite(this.file,Buffer.from(JSON.stringify(data,null,2)+'\n'),{overwrite:fs.existsSync(this.file)});}
   list(){return this._load().users.map(({user,createdAt})=>({user,created_at:new Date(createdAt).toISOString()}));}
-  versions(){return new Map(this._load().users.map(x=>[x.user,x.version]));}
   // Changes whenever the password changes or the account is recreated; grants are bound to it.
   version(user){return this._load().users.find(x=>x.user===name(user))?.version??null;}
   async _secret(password){const salt=crypto.randomBytes(16).toString('base64url');return{salt,hash:(await scrypt(String(password),salt,64,PARAMS)).toString('base64url'),version:crypto.randomBytes(12).toString('hex')};}
@@ -56,11 +56,16 @@ export class LocalAccounts{
     if(account&&crypto.timingSafeEqual(actual,Buffer.from(account.hash,'base64url'))){FAILS.delete(key);return true;}
     return false;
   }
-  async setPassword(user,password){const id=name(user),problem=passwordProblem(id,password);if(problem)throw new Error(problem);const secret=await this._secret(password),data=this._load(),account=data.users.find(x=>x.user===id);if(!account)throw new Error('account_not_found');Object.assign(account,secret);this._save(data);}
-  // AI-written (Claude): personal /lc/<key> URL. The key selects an account; it does not authenticate.
+  // Whoever had the old password could also see the personal URL, so that is replaced with it.
+  async setPassword(user,password){const id=name(user),problem=passwordProblem(id,password);if(problem)throw new Error(problem);const secret=await this._secret(password),data=this._load(),account=data.users.find(x=>x.user===id);if(!account)throw new Error('account_not_found');Object.assign(account,secret,{connector:newConnector()});this._save(data);}
+  // AI-written (Claude): personal /lc/<key> URL. With oauth.connectorSignIn the key signs in like a password.
   connector(user){const data=this._load(),account=data.users.find(x=>x.user===name(user));if(!account)throw new Error('account_not_found');if(!account.connector){account.connector=newConnector();this._save(data);}return account.connector;}
   rotateConnector(user){const data=this._load(),account=data.users.find(x=>x.user===name(user));if(!account)throw new Error('account_not_found');account.connector=newConnector();this._save(data);return account.connector;}
-  userForConnector(key){return this._load().users.find(x=>x.connector&&x.connector===String(key))?.user??null;}
+  userForConnector(key){const wanted=digest(key);return this._load().users.find(x=>x.connector&&crypto.timingSafeEqual(digest(x.connector),wanted))?.user??null;}
+  /** What ties a sign-in to the URL it was made with; null when the account is gone. */
+  connectorMark(user){const key=this._load().users.find(x=>x.user===name(user))?.connector;return key?digest(key).toString('hex'):null;}
+  /** Accounts by name with everything that a sign-in depends on. */
+  marks(){return new Map(this._load().users.map(x=>[x.user,{version:x.version,connector:x.connector?digest(x.connector).toString('hex'):null}]));}
   unlock(user){const data=this._load();if(!data.users.some(x=>x.user===name(user)))throw new Error('account_not_found');FAILS.delete(`${this.file}\0${name(user)}`);}
   bumpVersion(user){const data=this._load(),account=data.users.find(x=>x.user===name(user));if(!account)throw new Error('account_not_found');account.version=crypto.randomBytes(12).toString('hex');this._save(data);}
   async resetPassword(user){const password=`${crypto.randomBytes(18).toString('base64url')}-7`;await this.setPassword(user,password);this.unlock(user);return password;}

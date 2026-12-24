@@ -28,17 +28,18 @@ export function isDeniedPath(policy,relative,write=false){
   const parts=relative.split('/'),prefixes=parts.map((_,i)=>parts.slice(0,i+1).join('/'));
   return patterns.some(pattern=>{const rule=denyRule(pattern);return prefixes.some(prefix=>rule(prefix));});
 }
-// Moving or trashing a directory must not relocate denied descendants out from under their rule.
-export function assertMovable(policy,{root,absolute}){
+// Moving or trashing must not relocate a denied file or folder, or one with denied descendants, out from under its rule.
+export function assertMovable(policy,{root,absolute,relative=relativeFor(root,absolute)}){
   if(!policy.fs.denyRead.length&&!policy.fs.denyWrite.length&&!policy.fs.sensitiveGlobs.length)return;
+  if(isDeniedPath(policy,relative,false))throw new Error('denied_read_path');
   if(!fs.lstatSync(absolute).isDirectory())return;
   const stack=[absolute];let seen=0;
   while(stack.length){
     const dir=stack.pop();
     for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
       if(++seen>policy.fs.maxEntries)throw new Error('subtree_too_large_to_verify');
-      const child=path.join(dir,entry.name),relative=relativeFor(root,child);
-      if(isDeniedPath(policy,relative,false)||isDeniedPath(policy,relative,true))throw new Error('denied_descendant');
+      const child=path.join(dir,entry.name),inside=relativeFor(root,child);
+      if(isDeniedPath(policy,inside,false)||isDeniedPath(policy,inside,true))throw new Error('denied_descendant');
       if(entry.isDirectory())stack.push(child);
     }
   }

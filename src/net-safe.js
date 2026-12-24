@@ -51,7 +51,7 @@ function decodeBody(bytes, contentType) {
   try { return new TextDecoder(charset || 'utf-8').decode(bytes); } catch { return bytes.toString('utf8'); }
 }
 
-function requestPinned(url, address, timeoutMs, maxBytes, {allowImages=false}={}) {
+function requestPinned(url, address, timeoutMs, maxBytes, {allowImages=false,language}={}) {
   return new Promise((resolve, reject) => {
     let settled = false;
     const finish = (fn, value) => {
@@ -67,7 +67,7 @@ function requestPinned(url, address, timeoutMs, maxBytes, {allowImages=false}={}
         // Wikimedia throttles clients whose User-Agent has no contact address.
         'user-agent': 'mizan-workspace-mcp (https://github.com/tickwarden/mizan-workspace-mcp)',
         accept: allowImages ? 'image/jpeg,image/png,image/webp' : 'text/plain,text/html,application/json,application/xml,*/*;q=0.2',
-        'accept-encoding': 'identity', connection: 'close'
+        ...(language ? { 'accept-language': language } : {}), 'accept-encoding': 'identity', connection: 'close'
       },
       lookup: pinnedLookup(address),
       timeout: timeoutMs, maxHeaderSize: 16 * 1024, agent: false
@@ -116,8 +116,9 @@ export function pinnedLookup({address,family}) {
   };
 }
 
-export async function safeFetchRaw(policy, input, {maxBytes:requestedMax,allowImages=false}={}) {
+export async function safeFetchRaw(policy, input, {maxBytes:requestedMax,allowImages=false,language}={}) {
   if (!policy.network.enabled) throw new Error('network_disabled');
+  if (language !== undefined && !/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,2}$/.test(language)) throw new Error('invalid_language: use a tag such as tr or en-US');
   let url = new URL(input);
   if (url.protocol !== 'https:' || url.username || url.password) throw new Error('https_url_without_credentials_required');
   const maxBytes = Math.min(policy.network.maxBytes, requestedMax??policy.network.maxBytes);
@@ -128,7 +129,7 @@ export async function safeFetchRaw(policy, input, {maxBytes:requestedMax,allowIm
     if (policy.network.denyDomains.some(item => domainAllowed(host, [item]))) throw new Error('domain_denied');
     if (url.port && url.port !== '443' && !policy.network.ports.includes(Number(url.port))) throw new Error('port_denied');
     const addresses = await resolvePublic(host);
-    const response = await requestPinned(url, addresses[0], policy.network.timeoutMs, maxBytes, {allowImages});
+    const response = await requestPinned(url, addresses[0], policy.network.timeoutMs, maxBytes, {allowImages,language});
     if (response.redirect) {
       if (hop === 3) throw new Error('redirect_limit');
       url = new URL(response.redirect);

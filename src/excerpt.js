@@ -25,20 +25,27 @@ export class Output{
   const rest=bytes.subarray(first.length);if(!rest.length)return;
   this.tail.push(rest);this.tailSize+=rest.length;while(this.tailSize-this.tail[0].length>=this.keep)this.tailSize-=this.tail.shift().length;
  }
- text(max,mask){
-  const read=parts=>mask(Buffer.concat(parts).toString('utf8')),complete=this.headSize+this.tailSize===this.total,half=Math.floor(max/2);
+ /** What came after the first `from` bytes, as far as it was kept, and only whole lines unless `rest` is set. */
+ since(from,mask,rest){
+  const gap=this.total>this.headSize+this.tailSize,front=Buffer.concat(this.head).subarray(from,gap?Math.max(from,this.headSize-SECRET):undefined);
+  const start=this.total-this.tailSize+(gap?SECRET:0),at=Math.max(from,start),back=this.tailSize?Buffer.concat(this.tail).subarray(at-(this.total-this.tailSize)):Buffer.alloc(0);
+  const bytes=Buffer.concat([front,back]),end=rest?bytes.length:bytes.lastIndexOf(10)+1;
+  return{text:mask(bytes.subarray(0,end).toString('utf8')),next:this.total-(bytes.length-end),missed:this.total-from-bytes.length};
+ }
+ text(max,mask,keep='both'){
+  const read=parts=>mask(Buffer.concat(parts).toString('utf8')),complete=this.headSize+this.tailSize===this.total,front=keep==='start'?max:keep==='end'?0:Math.floor(max/2),back=keep==='start'?0:keep==='end'?max:front;
   let head,tail,hidden=0;
   if(complete){head=tail=read([...this.head,...this.tail]);if(head.length<=max)return{text:head,omitted:0};}
   else{head=read(this.head);tail=read(this.tail);hidden=SECRET;}
-  const first=head.slice(0,Math.max(0,Math.min(half,head.length-hidden))),last=tail.slice(Math.max(hidden,tail.length-half));
+  const first=head.slice(0,Math.max(0,Math.min(front,head.length-hidden))),last=back?tail.slice(Math.max(hidden,tail.length-back)):'';
   const omitted=Math.max(1,this.total-Buffer.byteLength(first)-Buffer.byteLength(last));
-  return{text:`${first}\n[... ${omitted} bytes left out ...]\n${last}`,omitted};
+  return{text:`${first&&`${first}\n`}[... ${omitted} bytes left out ...]${last&&`\n${last}`}`,omitted};
  }
 }
 /** Both streams of a program in about `max` characters. The error output gets at least a quarter if it needs it. */
-export function outputs(stdout,stderr,max,mask=text=>text){
+export function outputs(stdout,stderr,max,mask=text=>text,keep='both'){
  for(const room=Math.max(2000,max*1.15);;){
-  const forErrors=Math.min(stderr.total,Math.max(Math.floor(max/4),max-stdout.total)),out=stdout.text(max-forErrors,mask),err=stderr.text(forErrors,mask);
+  const forErrors=Math.min(stderr.total,Math.max(Math.floor(max/4),max-stdout.total)),out=stdout.text(max-forErrors,mask,keep),err=stderr.text(forErrors,mask,keep);
   const size=JSON.stringify([out.text,err.text]).length;if(size<=room)return{stdout:out.text,stderr:err.text,omitted_bytes:out.omitted+err.omitted};
   max=Math.floor(max*room/size);
  }

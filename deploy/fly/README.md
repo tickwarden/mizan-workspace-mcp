@@ -17,7 +17,7 @@ fly deploy --remote-only --config fly.toml
    fly secrets set MIZAN_ADMIN_PASSWORD='a long random password' --app YOUR-APP
    fly deploy --remote-only --config fly.toml
    ```
-3. Open `https://YOUR-APP.fly.dev/admin`, sign in and create an invite. Register with it, then add `https://YOUR-APP.fly.dev/mcp` to Claude or ChatGPT.
+3. Open `https://YOUR-APP.fly.dev/admin`, sign in and create an invite. Register with it, then add `https://YOUR-APP.fly.dev/mcp`, or the personal address that `/account` shows, to Claude or ChatGPT.
 
 **Without a payment card, Fly stops every machine after five minutes**, whatever `fly.toml` says. The next request starts it again within seconds. Files, accounts and sign-ins survive; background jobs, schedules and open forms do not.
 

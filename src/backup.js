@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { assertInside, isDeniedPath, readRegular, sha256, within } from './paths.js';
+import { assertInside, atomicWrite, isDeniedPath, isSensitivePath, readRegular, sha256, within } from './paths.js';
+import { cut, isText, nameFilter } from './util.js';
 
 /**
  * Workspace snapshots.
@@ -15,6 +16,7 @@ export const LIMITS = Object.freeze({ backups: 16, entries: 50_000, bytes: 512 *
 const DISK_RESERVE = 32 * 1024 * 1024;
 const IN_MEMORY = 1024 * 1024;
 const GC_AGE_MS = 10 * 60_000;
+const MAX_PINNED = 8;
 const MANIFEST_BYTES = 32 * 1024 * 1024;
 const ID_RE = /^[a-f0-9]{32}$/;
 const HASH_RE = /^[a-f0-9]{64}$/;
@@ -114,16 +116,55 @@ export class WorkspaceBackups {
     return { dirs: [], links: [], kind: 'manual', ...manifest };
   }
 
+  /** Backups that rotation leaves alone. Only the ids are stored, beside the signed manifests. */
+  _pins() { try { const rows = JSON.parse(readRegular(path.join(this.ownerDir, 'pins.json'), 64 * 1024).toString('utf8')); return new Set(Array.isArray(rows) ? rows.filter(id => ID_RE.test(id)) : []); } catch { return new Set(); } }
+  pin(roots, id, pinned = true) {
+    this._prepare(roots); this._manifest(id);
+    const pins = new Set([...this._pins()].filter(x => fs.existsSync(path.join(this.ownerDir, x))));
+    if (pinned && !pins.has(id) && pins.size >= MAX_PINNED) throw new Error(`pinned_backup_limit: at most ${MAX_PINNED}`);
+    if (pinned) pins.add(id); else pins.delete(id);
+    const file = path.join(this.ownerDir, 'pins.json'); atomicWrite(file, Buffer.from(JSON.stringify([...pins])), { overwrite: fs.existsSync(file) });
+    return { backup_id: id, pinned, pinned_total: pins.size };
+  }
   list(roots) {
-    this._prepare(roots);
+    this._prepare(roots); const pins = this._pins();
     return this._ids().map(id => {
-      try { const m = this._manifest(id); return { backup_id: id, created_at: m.created_at, kind: m.kind, files: m.files.length, bytes: m.bytes, manifest_valid: true }; }
+      try { const m = this._manifest(id); return { backup_id: id, created_at: m.created_at, kind: m.kind, files: m.files.length, bytes: m.bytes, ...(m.note ? { note: m.note } : {}), ...(pins.has(id) ? { pinned: true } : {}), manifest_valid: true }; }
       catch (error) { return { backup_id: id, manifest_valid: false, error: error.message }; }
     }).sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')));
   }
 
+  /** Names of hidden files such as .env are counted, not shown: no tool can read them. */
+  _shown(policy, row) { return !isSensitivePath(row.path) && !isDeniedPath(policy, row.path, false); }
+  files(policy, id, { pattern } = {}) {
+    this._prepare(policy.roots); const m = this._manifest(id), matches = pattern ? nameFilter([pattern]) : () => true, rows = m.files.filter(row => this._shown(policy, row));
+    return { created_at: m.created_at, hidden: m.files.length - rows.length, files: rows.filter(row => matches(row.path)).map(({ path: name, size }) => ({ path: name, bytes: size })).sort((a, b) => a.path < b.path ? -1 : 1) };
+  }
+  read(policy, id, relative) {
+    this._prepare(policy.roots); const row = this._manifest(id).files.find(x => x.path === relative.replace(/^\.?\/+/, ''));
+    if (!row || !this._shown(policy, row)) throw new Error('file_not_in_backup');
+    const bytes = readRegular(this._objectFile(id, row), policy.fs.maxReadBytes); if (sha256(bytes) !== row.sha256) throw new Error('backup_content_hash_mismatch');
+    return { path: row.path, sha256: row.sha256, bytes, text: isText(bytes) };
+  }
+  /** What changed in the workspace since a backup. */
+  diff(policy, id) {
+    this._prepare(policy.roots);
+    return serial(this.ownerDir, async () => {
+      const manifest = this._manifest(id), root = this._rootOf(policy, manifest), { missing, changed, unchanged } = await this._plan(policy, root, manifest), added = await this._extra(policy, root, manifest);
+      const names = rows => rows.filter(row => this._shown(policy, row)).map(x => x.path).sort();
+      return { backup_id: id, created_at: manifest.created_at, unchanged: unchanged.length, changed: names(changed), deleted: names(missing), added: added.sort() };
+    });
+  }
+  _rootOf(policy, manifest) { return policy.roots.find(candidate => rootHash(candidate) === manifest.root_hash) || policy.roots[0]; }
+  /** Files of the workspace that the backup does not have, without those it left out on purpose. */
+  async _extra(policy, root, manifest, { wanted = () => true } = {}) {
+    const known = new Set([...manifest.files, ...manifest.links].map(x => x.path)), left = nameFilter(manifest.exclude), { files } = await this._scan(policy, root, { includeDependencies: Boolean(manifest.dependencies), only: null });
+    return files.map(x => x.path).filter(name => !known.has(name) && !left(name) && this._shown(policy, { path: name }) && wanted(name));
+  }
+
   /** Collects what to save. `only` limits the snapshot to those relative paths. */
-  async _scan(policy, root, { includeDependencies, only }) {
+  async _scan(policy, root, { includeDependencies, only, exclude }) {
+    const left = nameFilter(exclude);
     const files = [], dirs = [], links = [], skipped = [], parents = new Set(); let seen = 0;
     for (const relative of only ?? []) for (let at = relative.indexOf('/'); at > 0; at = relative.indexOf('/', at + 1)) parents.add(relative.slice(0, at));
     const stack = [''];
@@ -133,6 +174,7 @@ export class WorkspaceBackups {
       for (const entry of entries) {
         const relative = base ? `${base}/${entry.name}` : entry.name;
         if (relative === '.mizan-trash') continue;
+        if (left(relative)) { skipped.push({ path: relative, reason: 'excluded' }); continue; }
         if (only && !only.has(relative) && !parents.has(relative)) continue;
         if (++seen > this.limits.entries) throw new Error(`backup_too_many_files: more than ${this.limits.entries} entries; delete or move generated folders first`);
         if (isDeniedPath(policy, relative, false)) { skipped.push({ path: relative, reason: 'blocked by policy' }); continue; }
@@ -184,8 +226,8 @@ export class WorkspaceBackups {
     } finally { await handle.close(); await fsp.rm(temp, { force: true }); }
   }
 
-  async _create(policy, root, { includeDependencies = false, only = null, kind = 'manual', protect = [] } = {}) {
-    const { files, dirs, links, skipped } = await this._scan(policy, root, { includeDependencies, only });
+  async _create(policy, root, { includeDependencies = false, only = null, kind = 'manual', protect = [], exclude, note } = {}) {
+    const { files, dirs, links, skipped } = await this._scan(policy, root, { includeDependencies, only, exclude });
     if (!files.length && !links.length) throw new Error('workspace_is_empty: there is nothing to back up');
     const space = await fsp.statfs(this.ownerDir), disk = { free: space.bavail * space.bsize }, rows = [];
     await eachLimit(files, 8, async ({ path: relative, mode }, index) => {
@@ -197,7 +239,7 @@ export class WorkspaceBackups {
       }
     });
     const saved = rows.filter(Boolean), bytes = saved.reduce((n, row) => n + row.size, 0), id = crypto.randomBytes(16).toString('hex');
-    const manifest = { format: 2, id, kind, owner_hash: ownerHash(this.owner), root_hash: rootHash(root), created_at: new Date().toISOString(), files: saved, dirs, links, bytes };
+    const manifest = { format: 2, id, kind, owner_hash: ownerHash(this.owner), root_hash: rootHash(root), created_at: new Date().toISOString(), files: saved, dirs, links, bytes, ...(includeDependencies ? { dependencies: true } : {}), ...(exclude ? { exclude } : {}), ...(note ? { note: cut(note, 200) } : {}) };
     const temp = path.join(this.ownerDir, `.tmp-${id}`);
     fs.mkdirSync(temp, { mode: 0o700 });
     try {
@@ -218,9 +260,9 @@ export class WorkspaceBackups {
 
   _created(id) { try { return Date.parse(this._manifest(id).created_at); } catch { return fs.statSync(path.join(this.ownerDir, id)).mtimeMs; } }
   _rotate(protect) {
-    const removed = [], ids = this._ids().map(id => ({ id, at: this._created(id) })).sort((a, b) => a.at - b.at);
+    const pins = this._pins(), removed = [], ids = this._ids().map(id => ({ id, at: this._created(id) })).sort((a, b) => a.at - b.at);
     let excess = ids.length - this.limits.backups;
-    for (const { id } of ids) { if (excess <= 0) break; if (protect.has(id)) continue; fs.rmSync(path.join(this.ownerDir, id), { recursive: true, force: true }); removed.push(id); excess--; }
+    for (const { id } of ids) { if (excess <= 0) break; if (protect.has(id) || pins.has(id)) continue; fs.rmSync(path.join(this.ownerDir, id), { recursive: true, force: true }); removed.push(id); excess--; }
     this._collect();
     return removed;
   }
@@ -304,15 +346,20 @@ export class WorkspaceBackups {
     } finally { await fsp.rm(temp, { force: true }).catch(() => {}); await dir.close(); }
   }
 
-  restore(policy, id, { confirm = false, onlyMissing = false } = {}) {
+  restore(policy, id, { confirm = false, onlyMissing = false, paths, exclude, to, keepNewer = false, trashExtra = false, list = false } = {}) {
     if (!policy.fs.allowWrite) throw new Error('write_disabled');
     this._prepare(policy.roots);
     return serial(this.ownerDir, async () => {
-      const manifest = await this._verify(id), root = policy.roots.find(candidate => rootHash(candidate) === manifest.root_hash) || policy.roots[0];
+      const whole = await this._verify(id), root = this._rootOf(policy, whole), wanted = paths ? nameFilter(paths) : () => true, left = nameFilter(exclude), chosen = row => wanted(row.path) && !left(row.path);
+      // With `to` every path moves below that folder; the stored content is found by its hash or object name.
+      const place = rows => rows.filter(chosen).map(row => (to ? { ...row, path: `${to}/${row.path}` } : row)), manifest = { ...whole, files: place(whole.files), dirs: place(whole.dirs), links: place(whole.links) };
+      if (paths && !manifest.files.length && !manifest.links.length) throw new Error('nothing_in_the_backup_matches');
       const { missing, changed, unchanged, blocked } = await this._plan(policy, root, manifest);
-      const facts = { backup_id: id, restore_root: root, files: manifest.files.length, unchanged: unchanged.length, blocked: sample(blocked) };
-      if (!confirm) return { ...facts, preview: true, missing: missing.length, changed: changed.length, changed_paths: sample(changed.map(x => x.path)), next: 'Call again with confirm:true to bring back missing files and replace changed ones. The replaced versions are saved in a new backup first. Files that are not in the backup stay. only_missing:true leaves changed files alone.' };
-      const replace = onlyMissing ? [] : changed;
+      const newer = keepNewer ? changed.filter(row => (fs.lstatSync(path.join(root, row.path), { throwIfNoEntry: false })?.mtimeMs ?? 0) > Date.parse(whole.created_at)) : [], extra = trashExtra && !to ? await this._extra(policy, root, whole, { wanted: name => wanted(name) && !left(name) }) : null;
+      const names = rows => { const all = rows.map(x => x.path ?? x); return list ? all.slice(0, 500) : sample(all); };
+      const facts = { backup_id: id, restore_root: root, files: manifest.files.length, unchanged: unchanged.length, ...(keepNewer ? { kept_newer: names(newer) } : {}), ...(extra ? { extra: extra.length, extra_paths: confirm ? extra : names(extra) } : {}), blocked: sample(blocked) };
+      if (!confirm) return { ...facts, preview: true, missing: missing.length, ...(list ? { missing_paths: names(missing) } : {}), changed: changed.length, changed_paths: names(changed), next: 'Call again with confirm:true to bring back missing files and replace changed ones. The replaced versions are saved in a new backup first. Files that are not in the backup stay. only_missing:true leaves changed files alone.' };
+      const replace = onlyMissing ? [] : changed.filter(row => !newer.includes(row));
       const safety = replace.length ? await this._create(policy, root, { only: new Set(replace.map(x => x.path)), kind: 'before_restore', protect: [id] }) : null;
       let restored = 0, replaced = 0;
       for (const row of manifest.dirs) if (this._inspect(root, row.path).type === 'missing' && !isDeniedPath(policy, row.path, true)) this._ensureDir(root, row.path);
