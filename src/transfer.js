@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {resolveSafe,atomicWrite,readRegular,sha256,within,isSensitivePath,looksLikeCredential} from './paths.js';
+import {readRegular,within,isSensitivePath,looksLikeCredential} from './paths.js';
+import {nameFilter} from './util.js';
 
-const MAX_LISTED=200;
+const MAX_LISTED=200,MAX_COPIED=100;
 
 /** Finds the file in one of the folders of `transfer.sources`. No part of the path may be a symlink. */
 function locate(sources,input){
@@ -16,31 +17,27 @@ function locate(sources,input){
  }
  throw new Error('source_not_found');
 }
-/** What can be copied: without this list the model could only guess file names outside the workspace. */
-export function listSources(sources){
- return sources.map(root=>{
-  const files=[],folders=[''];let partial=false,seen=0;
-  while(folders.length&&!partial){
-   const folder=folders.shift();let entries;try{entries=fs.readdirSync(path.join(root,folder),{withFileTypes:true});}catch{continue;}
-   for(const entry of entries){
-    const relative=folder?`${folder}/${entry.name}`:entry.name;if(++seen>5000||files.length>=MAX_LISTED){partial=true;break;}
-    if(isSensitivePath(relative))continue;
-    if(entry.isDirectory())folders.push(relative);else if(entry.isFile())try{files.push({path:relative,bytes:fs.statSync(path.join(root,relative)).size});}catch{}
-   }
+/** The files of one source folder, as far as 5000 entries. Folders of other users that cannot be read are left out. */
+function* walk(root,state){
+ const folders=[''];let seen=0;
+ while(folders.length){
+  const folder=folders.shift();let entries;try{entries=fs.readdirSync(path.join(root,folder),{withFileTypes:true});}catch{continue;}
+  for(const entry of entries){
+   const relative=folder?`${folder}/${entry.name}`:entry.name;if(++seen>5000){state.partial=true;return;}if(isSensitivePath(relative))continue;
+   if(entry.isDirectory())folders.push(relative);else if(entry.isFile())try{const st=fs.statSync(path.join(root,relative));yield{relative,file:path.join(root,relative),bytes:st.size,time:st.mtimeMs};}catch{}
   }
-  return{path:root,files,partial};
- });
+ }
 }
-/** Copies one file into the workspace. Returns the result and the entry for the undo journal. */
-export function transferFile(policy,{source_path,dest_path,overwrite=false,if_hash,max_bytes,mkdirp=false}){
- if(!source_path||!dest_path)throw new Error('source_path_and_dest_path_required');
- const source=locate(policy.transfer.sources,source_path),bytes=readRegular(source.file,Math.min(max_bytes??Infinity,policy.fs.maxWriteBytes),source.root);
- if(looksLikeCredential(bytes.toString('latin1')))throw new Error('possible_secret_detected');
- const dest=resolveSafe(policy,dest_path,{write:true,allowMissing:true});if(mkdirp)fs.mkdirSync(path.dirname(dest.absolute),{recursive:true,mode:0o700});
- let old=null;try{old=readRegular(dest.absolute,policy.fs.maxReadBytes,dest.root);}catch(e){if(e.code!=='ENOENT')throw e;}
- if(old&&!overwrite)throw new Error('destination_exists');
- if(old&&sha256(old)!==if_hash)throw new Error('hash_precondition_required_or_mismatch');
- if(!old&&overwrite)throw new Error('cannot_overwrite_missing_file');
- const hash=sha256(bytes);atomicWrite(dest.absolute,bytes,{overwrite:Boolean(old),root:dest.root});
- return{result:{copied:true,path:dest.relative,bytes:bytes.length,sha256:hash,overwrote:Boolean(old)},undo:{path:dest.absolute,old,created:!old,afterHash:hash}};
+/** What can be copied: without this list the model could only guess file names outside the workspace. */
+export function listSources(sources,{pattern}={}){
+ const wanted=pattern===undefined?()=>true:nameFilter([pattern]);
+ return sources.map(root=>{const state={partial:false},files=[];for(const{relative,bytes}of walk(root,state)){if(!wanted(relative))continue;if(files.length>=MAX_LISTED){state.partial=true;break;}files.push({path:relative,bytes});}return{path:root,files,partial:state.partial};});
+}
+/** The files of all sources that match, or only the latest one. */
+export function sourceFiles(sources,pattern,{newest=false}={}){
+ const wanted=nameFilter([pattern]),found=sources.flatMap(root=>[...walk(root,{})]).filter(x=>wanted(x.relative)).sort((a,b)=>b.time-a.time);
+ if(newest)return found.slice(0,1);if(found.length>MAX_COPIED)throw new Error(`too_many_matches: ${found.length}, at most ${MAX_COPIED}`);return found;
+}
+export function readSource(sources,input,maxBytes){
+ const source=locate(sources,input),bytes=readRegular(source.file,maxBytes,source.root);if(looksLikeCredential(bytes.toString('latin1')))throw new Error('possible_secret_detected');return{...source,bytes};
 }

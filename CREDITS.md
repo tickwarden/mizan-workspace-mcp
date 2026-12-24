@@ -34,4 +34,4 @@ They are separate programs, not part of the npm package.
 - Claude (AI): .dockerignore fix for the Fly.io build
 - Claude (Anthropic): `feat: custom domain tools` (written by AI)
 - Claude (Anthropic): domain tools documentation (written by AI)
-- 2026-12-23 · an AI agent on Arena.ai · 0.7.1, 0.8.0, 0.9.0, 0.10.0 and 0.10.1 · written by AI
+- 2026-12-23 · an AI agent on Arena.ai · 0.7.1, 0.8.0, 0.9.0, 0.10.0, 0.10.1 and 0.11.0 · written by AI

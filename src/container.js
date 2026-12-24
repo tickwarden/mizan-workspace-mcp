@@ -8,14 +8,14 @@ const BRIDGE=fileURLToPath(new URL('./egress-bridge.cjs',import.meta.url));
 
 const HOST_ENV=['PATH','HOME','DOCKER_HOST','DOCKER_CONTEXT','DOCKER_CONFIG','XDG_RUNTIME_DIR'];
 
-export function containerCommand(policy,{argv,root,cwd,env,name,socketPath=null,uid=process.getuid?.(),gid=process.getgid?.()}){
+export function containerCommand(policy,{argv,root,cwd,env,name,socketPath=null,interactive=false,uid=process.getuid?.(),gid=process.getgid?.()}){
  const c=policy.shell.container;
  if(/[,\n]/.test(root))throw new Error('workspace_path_not_mountable');
  const relative=path.relative(root,cwd).split(path.sep).join('/');
  const passed=Object.keys(env).filter(k=>k!=='PATH'&&k!=='HOME');
  // These would reconfigure the docker client itself, which receives the same environment.
  if(passed.some(k=>/^(?:DOCKER_|XDG_)/i.test(k)))throw new Error('variable_not_allowed_in_container_mode');
- const args=['run','--rm','--pull','never','--name',name,'--network','none','--read-only','--tmpfs','/tmp',
+ const args=['run','--rm',...(interactive?['--interactive']:[]),'--pull','never','--name',name,'--network','none','--read-only','--tmpfs','/tmp',
   '--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit',String(c.pidsLimit),'--memory',`${c.memoryMb}m`,'--cpus',String(c.cpus),
   '--mount',`type=bind,src=${root},dst=/workspace${policy.fs.allowWrite?'':',readonly'}`,
   '--workdir',relative?`/workspace/${relative}`:'/workspace','--env','HOME=/tmp'];
@@ -31,4 +31,4 @@ export function containerCommand(policy,{argv,root,cwd,env,name,socketPath=null,
  return{file:'docker',args,env:hostEnv};
 }
 
-export const killContainer=name=>{spawn('docker',['kill',name],{stdio:'ignore'}).on('error',()=>{});};
+export const killContainer=(name,signal='SIGKILL')=>{spawn('docker',['kill','--signal',signal,name],{stdio:'ignore'}).on('error',()=>{});};

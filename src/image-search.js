@@ -25,6 +25,11 @@ function policyAllowsHost(policy,host){return domainAllowed(host,policy.network.
 function pageMetadata(row){const info=row?.imageinfo?.[0],w=info?.width,h=info?.height;if(!Number.isSafeInteger(row?.pageid)||row.pageid<=0||!Number.isSafeInteger(w)||!Number.isSafeInteger(h)||w<1||h<1||typeof info?.mime!=='string'||!/^image\/(?:jpeg|png|webp)$/.test(info.mime))return null;
  return {title:clean(row.title),width:w,height:h,mime_type:info.mime,artist:clean(info.extmetadata?.Artist?.value)||null,license:clean(info.extmetadata?.LicenseShortName?.value)||null,source:`https://commons.wikimedia.org/?curid=${row.pageid}`,thumbnail:typeof info.thumburl==='string'?info.thumburl:null};}
 
+// How Commons names the licences in its index, and how the short names of the files begin.
+const LICENSES={public_domain:{search:'haslicense:unrestricted',fits:/^(?:cc0|public domain|pd\b|no restrictions)/i},cc_by:{search:'haslicense:attribution',fits:/^cc[ -]by(?![ -](?:sa|nc|nd))/i},cc_by_sa:{search:'haslicense:attribution-same-license',fits:/^cc[ -]by-sa/i}};
+const quoted=text=>`"${String(text).replace(/["\\]/g,' ').trim()}"`;
+const creditOf=item=>`${item.title.replace(/^File:/,'').replace(/\.[a-z0-9]+$/i,'')}${item.artist?` by ${item.artist}`:''}${item.license?`, ${item.license}`:''}, via Wikimedia Commons (${item.source})`;
+
 async function officialLogo(policy,args,get,intent){if(intent==='unknown')return{content:[{type:'text',text:'No verified official project-logo match was found. Specify the project or use its official site; unrelated image results were not substituted.'}]};const asset=new URL(FABRIC.image);hostCheck(asset,new Set(['fabricmc.net']));if(!policyAllowsHost(policy,asset.hostname))throw new Error('fabric_logo_domain_not_allowlisted');if((args.offset??0)>0||(args.file_type&&args.file_type!=='png')||(args.orientation&&args.orientation!=='portrait'))return{content:[{type:'text',text:'No official Fabric logo matches these filters on this page.'}]};const content=[{type:'text',text:'Official project source: Fabric (Minecraft mod loader). This is the project logo, not a specific mod icon. Reuse rights are not verified.'},{type:'text',text:JSON.stringify({title:'Fabric — Minecraft mod loader logo',source:FABRIC.source,image_url:FABRIC.image,publisher:'FabricMC',artist:null,license:null,width:FABRIC.width,height:FABRIC.height,mime_type:'image/png'})}];if(args.previews===false)return{content};try{const max=Math.min(256*1024,policy.network.maxBytes),result=await get(policy,asset.href,{maxBytes:max,allowImages:true}),bytes=result.body_bytes,mime=String(result.content_type||'').split(';')[0].trim().toLowerCase();if(result.url!==asset.href||result.redirects!==0||result.status!==200||result.bytes>max||!Buffer.isBuffer(bytes)||mime!=='image/png'||!thumbnailOK(bytes,mime)||bytes.readUInt32BE(16)!==FABRIC.width||bytes.readUInt32BE(20)!==FABRIC.height)throw new Error('fabric_logo_preview_invalid');content.push({type:'image',mimeType:mime,data:bytes.toString('base64')});return{content};}catch{return{content:[{type:'text',text:`A verified Fabric logo preview could not be fetched. Visit ${FABRIC.source} and confirm its reuse terms.`}]};}}
 
 /** Search Commons and optionally attach a few bounded, verified raster previews. Remote metadata remains untrusted. */
@@ -38,7 +43,8 @@ export async function imageSearch(policy,args,get=safeFetchRaw){
  if(args.orientation&&!['landscape','portrait','square'].includes(args.orientation))throw new Error('invalid_orientation');
  const intent=logoIntent(query);if(intent)return officialLogo(policy,args,get,intent);
  const apiUrl=new URL(API);hostCheck(apiUrl,new Set(['commons.wikimedia.org']));
- apiUrl.search=new URLSearchParams({action:'query',format:'json',formatversion:'2',generator:'search',gsrnamespace:'6',gsrsearch:`filetype:bitmap ${query}`,gsrlimit:String(limit),gsroffset:String(offset),prop:'imageinfo',iiprop:'url|size|mime|extmetadata',iiextmetadatafilter:'LicenseShortName|Artist',iiurlwidth:String(width),maxlag:'5'}).toString();
+ const search=['filetype:bitmap',query,...(args.license?[LICENSES[args.license].search]:[]),...(args.min_width?[`filewidth:>${args.min_width-1}`]:[]),...(args.category?[`incategory:${quoted(args.category)}`]:[]),...(args.exclude??[]).map(word=>`-${quoted(word)}`)].join(' ');
+ apiUrl.search=new URLSearchParams({action:'query',format:'json',formatversion:'2',generator:'search',gsrnamespace:'6',gsrsearch:search,gsrlimit:String(limit),gsroffset:String(offset),prop:'imageinfo',iiprop:'url|size|mime|extmetadata',iiextmetadatafilter:'LicenseShortName|Artist',iiurlwidth:String(width),maxlag:'5',...(args.sort==='newest'?{gsrsort:'create_timestamp_desc'}:{})}).toString();
  const deadline=Date.now()+Math.min(20_000,policy.network.timeoutMs);
  let api,data;
  for(let attempt=0;;attempt++){
@@ -57,7 +63,8 @@ export async function imageSearch(policy,args,get=safeFetchRaw){
   const item=pageMetadata(row);if(!item)continue;
   if(args.file_type&&item.mime_type!==`image/${args.file_type}`)continue;
   const orientation=item.width===item.height?'square':item.width>item.height?'landscape':'portrait';if(args.orientation&&orientation!==args.orientation)continue;
-  count++;const {thumbnail,...metadata}=item;content.push({type:'text',text:JSON.stringify(metadata)});
+  if(args.license&&!LICENSES[args.license].fits.test(item.license??'')||args.min_width&&item.width<args.min_width)continue;
+  count++;const {thumbnail,...metadata}=item;content.push({type:'text',text:JSON.stringify({...metadata,...(args.credit?{credit:creditOf(item)}:{})})});
   if(args.previews===false||previews>=3||remaining<=0||!thumbnail||Date.now()>=deadline)continue;
   let imageUrl;try{imageUrl=new URL(thumbnail);hostCheck(imageUrl,THUMB_HOSTS);}catch{content.push({type:'text',text:'Preview unavailable; use the Commons source link above.'});continue;}
   const budget=Math.min(256*1024,remaining);remaining-=budget;previews++;

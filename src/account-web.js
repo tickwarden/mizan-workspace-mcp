@@ -37,10 +37,10 @@ export function createAccountWeb({accounts,workspaceStore,policy,audit,enabled,o
   const tools=known.map(name=>`<li><code>${name}</code>${ALWAYS_ON.has(name)?'<span>always on</span>':blocked.has(name)?'<span>off by operator</span>':form('tool',`<input type="hidden" name="tool" value="${name}"><input type="hidden" name="enabled" value="${off.has(name)}">`,off.has(name)?'Enable':'Disable')}</li>`).join('');
   const spaces=workspaceStore.list(owner,null,{stats:false}).map(w=>`<li><code>${esc(w.workspace_id)}</code><span>${esc(w.label)} · ${esc(w.last_used_at)}</span></li>`).join('')||'<li>None yet.</li>';
   page(res,200,`Account: ${user}`,`${notice?`<p><strong>${esc(notice)}</strong></p>`:''}
-<section><h2>Your MCP URL</h2><input readonly value="${esc(`${base}/lc/${accounts.connector(user)}`)}"><p>Add it to Claude or ChatGPT, then sign in with this account.</p>${form('rotate','','Replace URL')}</section>
+<section><h2>Your MCP URL</h2><input readonly value="${esc(`${base}/lc/${accounts.connector(user)}`)}"><p>${policy.oauth.connectorSignIn?'Add it to Claude or ChatGPT as a custom connector. It signs in by itself, so keep it as secret as your password. Replacing it ends the sign-ins made with it.':'Add it to Claude or ChatGPT, then sign in with this account.'}</p>${form('rotate','','Replace URL')}</section>
 <section><h2>Tools</h2><ul>${tools}</ul></section>
 <section><h2>Workspaces</h2><ul>${spaces}</ul></section>
-<section><h2>Password</h2>${form('password','<input name="current" type="password" placeholder="Current password" autocomplete="current-password" required><input name="next" type="password" placeholder="New password" autocomplete="new-password" required>','Change password')}</section>
+<section><h2>Password</h2><p>A new password ends every sign-in and replaces the URL above.</p>${form('password','<input name="current" type="password" placeholder="Current password" autocomplete="current-password" required><input name="next" type="password" placeholder="New password" autocomplete="new-password" required>','Change password')}</section>
 <section><h2>Sessions</h2>${form('signout-all','','Sign out everywhere')}${form('logout','','Sign out here')}</section>
 <section><h2>Delete account</h2><p>Access ends now. Files stay on the server, and the username cannot be reused.</p>${form('delete',`<input name="confirm" placeholder="Type ${esc(user)} to confirm" required>`,'Delete account')}</section>`);
  }

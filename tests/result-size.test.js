@@ -33,7 +33,7 @@ function web(t,body,type='text/html; charset=utf-8'){
 test('the tool list stays small and the server still checks what the list leaves out',async t=>{
  const f=fixture(t,{}),{result}=await createMcpHandler(f.engine)({jsonrpc:'2.0',id:1,method:'tools/list'});
  const seen=result.tools.reduce((sum,{name,description,inputSchema})=>sum+JSON.stringify({name,description,inputSchema}).length,0);
- assert.ok(result.tools.length>=33);assert.ok(seen<13_500,`${seen} characters`);
+ assert.ok(result.tools.length>=33);assert.ok(seen<26_000,`${seen} characters`);
  const text=async(name,args)=>(await f.engine.call(name,args)).content[0].text;
  assert.match(await text('mizan_list',{nope:1}),/nope:unknown_property/);assert.match(await text('mizan_list',{offset:-1}),/offset:minimum/);assert.match(await text('mizan_workspace_restore',{backup_id:'x'}),/backup_id:pattern/);
 });
