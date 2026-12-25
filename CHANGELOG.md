@@ -3,7 +3,7 @@
 ## Unreleased
 
 - `mizan_read` and `mizan_move` with `copy:true` reach files in `.mizan-trash`; writing there stays refused, and `mizan_empty_trash` deletes (AI-written, not tested).
-- `mizan_stop` and `mizan_new_environment` take `reset_temp` (default true), which empties the private `/tmp` of the account; `false` keeps it (AI-written, not tested).
+- `mizan_stop` and `mizan_new_environment` take `reset_temp` (default true), which empties the private `/tmp` of the account; `false` keeps it. `mizan_stop` with `keep_jobs:true` also keeps it (AI-written, not tested).
 
 - Over HTTP, `mizan_audit_export` `tail` and `summary` work again, and `verify` checks the log file instead of reporting it as kept in memory (AI-written fix, not tested).
 
