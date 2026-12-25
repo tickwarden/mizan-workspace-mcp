@@ -30,6 +30,9 @@ export class LocalAccounts{
   _load(){try{const st=fs.lstatSync(this.file);if(!st.isFile()||st.nlink!==1)throw new Error('accounts_file_unsafe');const data=JSON.parse(fs.readFileSync(this.file,'utf8'));if(!Array.isArray(data.users)||!Array.isArray(data.invites))throw new Error('accounts_file_invalid');return data;}catch(e){if(e.code==='ENOENT')return{users:[],invites:[]};throw e;}}
   _save(data){fs.mkdirSync(this.dir,{recursive:true,mode:0o700});atomicWrite(this.file,Buffer.from(JSON.stringify(data,null,2)+'\n'),{overwrite:fs.existsSync(this.file)});}
   list(){return this._load().users.map(({user,createdAt})=>({user,created_at:new Date(createdAt).toISOString()}));}
+  firstVisitorMayRegister(){const data=this._load();return!data.users.length&&!data.removed?.length;}
+  // AI-written fix (Claude): a removed name cannot be created again.
+  reserved(user){return Boolean(this._load().removed?.includes(name(user)));}
   // Changes whenever the password changes or the account is recreated; grants are bound to it.
   version(user){return this._load().users.find(x=>x.user===name(user))?.version??null;}
   async _secret(password){const salt=crypto.randomBytes(16).toString('base64url');return{salt,hash:(await scrypt(String(password),salt,64,PARAMS)).toString('base64url'),version:crypto.randomBytes(12).toString('hex')};}
@@ -39,7 +42,7 @@ export class LocalAccounts{
     const secret=await this._secret(password),data=this._load();
     // Check the invite before revealing whether a name is taken. No await from here to save.
     if(invite!==undefined){const i=data.invites.findIndex(x=>x.expires>Date.now()&&x.hash===codeHash(invite));if(i<0)throw new Error('invalid_invite');data.invites.splice(i,1);}
-    if(onlyIfEmpty&&data.users.length)throw new Error('invite_required');
+    if(onlyIfEmpty&&(data.users.length||data.removed?.length))throw new Error('invite_required');
     // A removed name stays reserved: workspaces, notes and preferences are keyed by it.
     if(data.users.some(x=>x.user===id)||data.removed?.includes(id))throw new Error('username_taken');
     if(data.users.length>=MAX_ACCOUNTS)throw new Error('account_limit');
@@ -50,7 +53,8 @@ export class LocalAccounts{
     let fail=FAILS.get(key);if(fail&&fail.version!==account?.version)fail=null; // a new password, also one set by another process
     if(fail&&fail.count>=MAX_FAILS&&fail.until>now)return false;
     // Count before the slow hash, so parallel guesses cannot all slip under the limit.
-    if(FAILS.size>10_000)FAILS.clear();
+    // AI-assisted fix (Claude): forget the oldest entry only; clearing all would let a flood of names lift every lock.
+    if(FAILS.size>10_000)FAILS.delete(FAILS.keys().next().value);
     FAILS.set(key,{count:(fail&&fail.until>now?fail.count:0)+1,until:now+LOCK_MS,version:account?.version});
     const actual=await scrypt(String(password??''),account?.salt??'no-such-account',64,PARAMS);
     if(account&&crypto.timingSafeEqual(actual,Buffer.from(account.hash,'base64url'))){FAILS.delete(key);return true;}

@@ -18,6 +18,7 @@ export {advertised,toolDefinitions} from './definitions.js';
 const out=text=>({content:[{type:'text',text:String(text)}]}),KEPT_CALLS=20;
 const names=()=>toolDefinitions().map(x=>x.name);
 // Calls of the last minute per policy, so that a new session does not start with a fresh budget.
+// AI-assisted fix (Claude): counted per account, so one account cannot use up the budget of another.
 const rateWindows=new WeakMap();
 
 /** One sign-in: what it may use, what it has started, and the checks around every call. The tools themselves are mixed in below. */
@@ -51,7 +52,7 @@ export class ToolEngine {
  // AI-assisted change (Claude): optional per-session call budgets (policy tools.limits).
  _spendBudget(name){
   const{perMinute:rate,limits}=this.policy.tools;
-  if(Object.hasOwn(rate,name)){let hits=rateWindows.get(this.policy.tools);if(!hits)rateWindows.set(this.policy.tools,hits=new Map());const now=Date.now(),recent=(hits.get(name)??[]).filter(t=>now-t<60_000);if(recent.length>=rate[name])throw new Error('tool_rate_limited');recent.push(now);hits.set(name,recent);}
+  if(Object.hasOwn(rate,name)){let hits=rateWindows.get(this.policy.tools);if(!hits)rateWindows.set(this.policy.tools,hits=new Map());const key=`${this.owner}\0${name}`,now=Date.now(),recent=(hits.get(key)??[]).filter(t=>now-t<60_000);if(recent.length>=rate[name])throw new Error('tool_rate_limited');recent.push(now);hits.set(key,recent);}
   if(!Object.hasOwn(limits,name))return;const used=this.toolCalls.get(name)??0;if(used>=limits[name])throw new Error('tool_call_limit_reached');this.toolCalls.set(name,used+1);
  }
  /** The tools keep to the limit themselves and say how to go on. This only catches what they missed. */

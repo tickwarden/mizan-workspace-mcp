@@ -42,7 +42,7 @@ export async function serveHttp(policy,{stateDir,tunnel,log=console.error,findTu
  let password=null;
  // Otherwise the first account comes from an invite of the admin console, or the policy lets visitors register.
  const needsOwner=policy.oauth.signup==='off'||policy.oauth.signup==='invite'&&!process.env.MIZAN_ADMIN_PASSWORD;
- if(policy.oauth.localAccounts&&local&&needsOwner&&!accounts.list().length){password=randomPassword();await accounts.create('owner',password);}
+ if(policy.oauth.localAccounts&&local&&needsOwner&&!accounts.list().length&&!accounts.reserved('owner')){password=randomPassword();await accounts.create('owner',password);}
 
  let current=null,stopping=false,finish;const stopped=new Promise(resolve=>{finish=resolve;});
  const stop=()=>{if(stopping)return;stopping=true;current?.stop();close().then(()=>finish(0));};

@@ -352,9 +352,12 @@ export class WorkspaceBackups {
     return serial(this.ownerDir, async () => {
       const whole = await this._verify(id), root = this._rootOf(policy, whole), wanted = paths ? nameFilter(paths) : () => true, left = nameFilter(exclude), chosen = row => wanted(row.path) && !left(row.path);
       // With `to` every path moves below that folder; the stored content is found by its hash or object name.
-      const place = rows => rows.filter(chosen).map(row => (to ? { ...row, path: `${to}/${row.path}` } : row)), manifest = { ...whole, files: place(whole.files), dirs: place(whole.dirs), links: place(whole.links) };
+      // AI-assisted fix (Claude): `to` must not move content out from under a denyRead rule added after the backup.
+      const readable = row => !to || !isDeniedPath(policy, row.path, false), denied = whole.files.filter(row => chosen(row) && !readable(row)).map(row => ({ path: row.path, reason: 'blocked by policy' }));
+      const place = rows => rows.filter(row => chosen(row) && readable(row)).map(row => (to ? { ...row, path: `${to}/${row.path}` } : row)), manifest = { ...whole, files: place(whole.files), dirs: place(whole.dirs), links: place(whole.links) };
       if (paths && !manifest.files.length && !manifest.links.length) throw new Error('nothing_in_the_backup_matches');
       const { missing, changed, unchanged, blocked } = await this._plan(policy, root, manifest);
+      blocked.push(...denied);
       const newer = keepNewer ? changed.filter(row => (fs.lstatSync(path.join(root, row.path), { throwIfNoEntry: false })?.mtimeMs ?? 0) > Date.parse(whole.created_at)) : [], extra = trashExtra && !to ? await this._extra(policy, root, whole, { wanted: name => wanted(name) && !left(name) }) : null;
       const names = rows => { const all = rows.map(x => x.path ?? x); return list ? all.slice(0, 500) : sample(all); };
       const facts = { backup_id: id, restore_root: root, files: manifest.files.length, unchanged: unchanged.length, ...(keepNewer ? { kept_newer: names(newer) } : {}), ...(extra ? { extra: extra.length, extra_paths: confirm ? extra : names(extra) } : {}), blocked: sample(blocked) };

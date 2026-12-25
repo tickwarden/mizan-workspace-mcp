@@ -33,7 +33,9 @@ export function createMcpHandler(engine,{serverName='mizan-workspace-mcp',versio
 }
 export async function handleJsonRpc(engine,body,opts){
  const handle=createMcpHandler(engine,opts);
- if(Array.isArray(body)){const out=[];for(const msg of body){const r=await handle(msg);if(r)out.push(r);}return out.length||!body.length?out:null;}
+ // AI-assisted fix (Claude): an empty batch is an invalid request (JSON-RPC 2.0).
+ if(Array.isArray(body)&&!body.length)return jsonrpcError(null,-32600,'Invalid Request');
+ if(Array.isArray(body)){const out=[];for(const msg of body){const r=await handle(msg);if(r)out.push(r);}return out.length?out:null;}
  return handle(body);
 }
 export function startStdio(engine,opts){

@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+Review by Claude (AI). See CREDITS.md.
+
+### Security
+- A read-only policy no longer lets `mizan_workspace_backup` delete or unpin backups.
+- Moving, copying or restoring a folder cannot create files where `fs.denyWrite` forbids it.
+- `mizan_workspace_restore` with `to` leaves out files that `fs.denyRead` now blocks.
+- With `signup: first`, removing the last account no longer lets the next visitor register.
+- Download links end with their sign-in, also after a restart.
+- `tools.perMinute` counts each account on its own.
+- A sign-in started with a password form cannot be finished through GitHub.
+- A flood of usernames no longer lifts the lock of every account.
+
+### Fixed
+- A regex `replace_all` with more than 10,000 matches is refused instead of replacing only a part.
+- `mizan_glob` sorts all matches before it cuts the list.
+- The admin page, `policy set` and `config edit` refuse a policy that the server would not start with.
+- An empty JSON-RPC batch is an invalid request.
+- The server starts again when the `owner` account was removed.
+- Deleting an account on `/account` accepts capitals and spaces around the typed name.
+- Removing an account in the admin console ends its sign-ins at once and reports a failure.
+- Reading a form by `request_id` alone is not locked by `guard.mode`.
+
+### Other changes
+
 - `mizan_shell` takes `command`: one command as text, or an array of commands that run in order until one fails. No shell is involved, so pipes, redirects and `$` expansion are refused, and every command is checked against the rules before the first one runs.
 - `mizan_read` returns PNG, JPEG, GIF and WEBP files as pictures.
 - Clients with MCP Apps show the forms of `mizan_ask` and `mizan_user_input` inside the chat. Answers go from the form straight to the server through `/ui/app/<id>`; the browser link still works.
