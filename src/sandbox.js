@@ -28,8 +28,10 @@ export function resetScratchTmp(stateDir,privateHome){
  if(privateHome===null||typeof process.getuid!=='function')return false;
  const tmp=path.join(scratchOf(path.resolve(stateDir),privateHome),'tmp'),st=fs.lstatSync(tmp,{throwIfNoEntry:false});
  if(!st?.isDirectory()||st.uid!==process.getuid())return false;
- for(const name of fs.readdirSync(tmp))fs.rmSync(path.join(tmp,name),{recursive:true,force:true});
- return true;
+ try{
+  for(const name of fs.readdirSync(tmp))fs.rmSync(path.join(tmp,name),{recursive:true,force:true});
+  return true;
+ }catch{return false;}
 }
 /** `privateHome` names the account on a server where several accounts share one operating-system user. */
 export function sandboxCommand(policy,{argv,cwd,env,stateDir,privateHome=null}){
