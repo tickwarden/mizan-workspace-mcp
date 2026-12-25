@@ -35,3 +35,7 @@ They are separate programs, not part of the npm package.
 - Claude (Anthropic): `feat: custom domain tools` (written by AI)
 - Claude (Anthropic): domain tools documentation (written by AI)
 - 2026-12-23 · an AI agent on Arena.ai · 0.7.1, 0.8.0, 0.9.0, 0.10.0, 0.10.1 and 0.11.0 · written by AI
+
+## Review of 0.11.0 (December 2026)
+
+Written by Claude (Anthropic): the fixes listed under "Unreleased" in CHANGELOG.md. In the code they are marked "AI-assisted fix (Claude)" or "AI-written (Claude)". The fixed code was not tested, and no person had reviewed it at the time of writing.

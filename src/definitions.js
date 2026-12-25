@@ -70,7 +70,9 @@ export function locksWhenTainted(name,args){
  if(name==='mizan_schedule')return args.save_to!==undefined;
  if(name==='mizan_stop')return Boolean(args.reset_environment||args.note||args.backup);
  if(name==='mizan_undo')return !args.list&&!args.dry_run;
- return LOCKED_WHEN_TAINTED.has(name)&&!(LOOKING[name]?.includes(args.action)&&args.to_vars===undefined);
+ // AI-assisted fix (Claude): a form call with only request_id means `get`.
+ const action=FORM_TOOLS.has(name)&&args.action===undefined&&args.request_id!==undefined?'get':args.action;
+ return LOCKED_WHEN_TAINTED.has(name)&&!(LOOKING[name]?.includes(action)&&args.to_vars===undefined);
 }
 export const EXTERNAL_SOURCES=new Set(['mizan_fetch','mizan_fetch_html','mizan_image_search']);
 export const WRITE_TOOLS=new Set(['mizan_write','mizan_transfer_file','mizan_edit','mizan_mkdir','mizan_move','mizan_trash','mizan_restore','mizan_undo','mizan_empty_trash','mizan_workspace_restore']);

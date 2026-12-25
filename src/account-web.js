@@ -27,7 +27,7 @@ export function createAccountWeb({accounts,workspaceStore,policy,audit,enabled,o
  }
  function limited(req){const ip=clientIp(req),now=Date.now();let b=attempts.get(ip);if(!b||now-b.start>600_000){if(attempts.size>10_000)attempts.clear();b={n:0,start:now};attempts.set(ip,b);}return++b.n>30;}
  function signInPage(res,invite,notice=''){
-  const needsInvite=signup==='invite'||(signup==='first'&&accounts.list().length>0);
+  const needsInvite=signup==='invite'||(signup==='first'&&!accounts.firstVisitorMayRegister());
   const register=signup!=='off'?`<section><h2>Create account</h2><form method="post" action="/account/register"><input name="user" placeholder="Username" autocomplete="username" required><input name="password" type="password" placeholder="Password (12+ characters)" autocomplete="new-password" required>${needsInvite?`<input name="invite" placeholder="Invite code" value="${esc(invite)}" autocomplete="off" required>`:''}<button>Create</button></form></section>`:'';
   page(res,200,'Mizan account',`${notice?`<p><strong>${esc(notice)}</strong></p>`:''}<section><h2>Sign in</h2><form method="post" action="/account/login"><input name="user" placeholder="Username" autocomplete="username" required><input name="password" type="password" placeholder="Password" autocomplete="current-password" required><button>Sign in</button></form></section>${register}`);
  }
@@ -42,7 +42,7 @@ export function createAccountWeb({accounts,workspaceStore,policy,audit,enabled,o
 <section><h2>Workspaces</h2><ul>${spaces}</ul></section>
 <section><h2>Password</h2><p>A new password ends every sign-in and replaces the URL above.</p>${form('password','<input name="current" type="password" placeholder="Current password" autocomplete="current-password" required><input name="next" type="password" placeholder="New password" autocomplete="new-password" required>','Change password')}</section>
 <section><h2>Sessions</h2>${form('signout-all','','Sign out everywhere')}${form('logout','','Sign out here')}</section>
-<section><h2>Delete account</h2><p>Access ends now. Files stay on the server, and the username cannot be reused.</p>${form('delete',`<input name="confirm" placeholder="Type ${esc(user)} to confirm" required>`,'Delete account')}</section>`);
+<section><h2>Delete account</h2><p>Access ends now. Files stay on the server, and the username cannot be reused.</p>${form('delete',`<input name="confirm" placeholder="Type ${esc(user)} to confirm" autocapitalize="none" autocorrect="off" spellcheck="false" required>`,'Delete account')}</section>`);
  }
  return async function handle(req,res,u,{base,readForm}){
   const invite=/^\/invite\/([A-Za-z0-9-]{12,20})$/.exec(u.pathname);
@@ -78,7 +78,8 @@ export function createAccountWeb({accounts,workspaceStore,policy,audit,enabled,o
     await accounts.setPassword(s.user,body.get('next')||'');onRevoke(owner);audit.write({type:'local_password_changed'});signIn(res,s.user,secure);return true;
    }else if(u.pathname==='/account/signout-all'){accounts.bumpVersion(s.user);onRevoke(owner);redirect(res,'/account');return true;}
    else if(u.pathname==='/account/delete'){
-    if(body.get('confirm')!==s.user)return fail(400,'Confirmation did not match.');
+    // AI-written fix (Claude): user names are lower case; phone keyboards capitalise or add a space.
+    if(String(body.get('confirm')||'').trim().toLowerCase()!==s.user)return fail(400,'Confirmation did not match.');
     accounts.remove(s.user);onRevoke(owner);audit.write({type:'local_account_deleted'});redirect(res,'/account');return true;
    }else return fail(404,'Not found.');
   }catch(e){if(!ACCOUNT_ERRORS[e.message])throw e;return fail(400,ACCOUNT_ERRORS[e.message]);}

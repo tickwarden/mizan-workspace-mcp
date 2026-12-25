@@ -125,10 +125,16 @@ function outsideState(p) {
   for (const source of p.transfer.sources) if (within(source,state)) throw new Error(`transfer.sources: ${source} contains Mizan's own state folder ${state}`);
   return p;
 }
+// AI-written (Claude): every check that start-up makes on a policy file, so that nothing saves a policy that will not start.
+export function checkPolicyFile(raw,file){
+  const p=validatePolicy(raw),absolute=path.resolve(file);
+  if(p.roots.some(root=>within(root,absolute)))throw new Error('policy file must be outside workspace roots');
+  return outsideState(p);
+}
 export function loadPolicy(file=process.env.MIZAN_CONFIG) {
   if (!file) return outsideState(validatePolicy({roots:(process.env.MIZAN_ROOTS||process.cwd()).split(path.delimiter)}));
   const absolute=path.resolve(file);let fd;
-  try{fd=fs.openSync(absolute,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));const st=fs.fstatSync(fd);if(!st.isFile()||st.nlink!==1||st.size>1_048_576)throw new Error('policy file must be a bounded regular single-link file');const chunks=[],block=Buffer.alloc(65_536);let total=0,n;while((n=fs.readSync(fd,block,0,block.length,null))>0){total+=n;if(total>1_048_576)throw new Error('policy_file_too_large');chunks.push(Buffer.from(block.subarray(0,n)));}const bytes=Buffer.concat(chunks),raw=bytes.toString('utf8');if(!Buffer.from(raw,'utf8').equals(bytes))throw new Error('policy_file_must_be_utf8');const p=validatePolicy(JSON.parse(raw));if(p.roots.some(root=>within(root,absolute)))throw new Error('policy file must be outside workspace roots');p.configFile=absolute;return outsideState(p);}finally{if(fd!==undefined)fs.closeSync(fd);}
+  try{fd=fs.openSync(absolute,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));const st=fs.fstatSync(fd);if(!st.isFile()||st.nlink!==1||st.size>1_048_576)throw new Error('policy file must be a bounded regular single-link file');const chunks=[],block=Buffer.alloc(65_536);let total=0,n;while((n=fs.readSync(fd,block,0,block.length,null))>0){total+=n;if(total>1_048_576)throw new Error('policy_file_too_large');chunks.push(Buffer.from(block.subarray(0,n)));}const bytes=Buffer.concat(chunks),raw=bytes.toString('utf8');if(!Buffer.from(raw,'utf8').equals(bytes))throw new Error('policy_file_must_be_utf8');const p=checkPolicyFile(JSON.parse(raw),absolute);p.configFile=absolute;return p;}finally{if(fd!==undefined)fs.closeSync(fd);}
 }
 export function lintPolicy(p) {
   const a=[];

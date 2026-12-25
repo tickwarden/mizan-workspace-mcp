@@ -45,6 +45,21 @@ export function assertMovable(policy,{root,absolute,relative=relativeFor(root,ab
   }
 }
 
+// AI-written (Claude): moving or copying a folder must not create files below it where writing is denied.
+export function assertDestination(policy,source,target){
+  if(!policy.fs.denyWrite.length||!fs.lstatSync(source.absolute).isDirectory())return;
+  const stack=[''];let seen=0;
+  while(stack.length){
+    const folder=stack.pop();
+    for(const entry of fs.readdirSync(path.join(source.absolute,folder),{withFileTypes:true})){
+      if(++seen>policy.fs.maxEntries)throw new Error('subtree_too_large_to_verify');
+      const inside=path.join(folder,entry.name);
+      if(isDeniedPath(policy,relativeFor(target.root,path.join(target.absolute,inside)),true))throw new Error('denied_write_path');
+      if(entry.isDirectory())stack.push(inside);
+    }
+  }
+}
+
 export function resolveSafe(policy,input,{write=false,allowMissing=false,allowRoot=false}={}) {
   if(typeof input!=='string'||!input||input.includes('\0'))throw new Error('invalid_path');
   const absolute=path.resolve(path.isAbsolute(input)?input:path.join(policy.roots[0],input));
