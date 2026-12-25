@@ -58,5 +58,5 @@ Every tool with the options that go beyond its basic use. The basic use is in th
 | `mizan_status` | `show` adds `limits`, `usage`, `disk`, `activity`, `health` and `versions` |
 | `mizan_audit_export` | `action: tail` · `action: summary` per tool · `action: verify` the hash chain · `tool` · `since` · `errors_only` |
 | `mizan_workspace` | `action: rename` · `action: compare` with another one · `action: stats` · `action: recent` · `pattern` for `action: adopt` · `dry_run` |
-| `mizan_new_environment` | `carry` · `exclude` · `files` with their text · `from_backup` · `keep_vars` · `dry_run` |
-| `mizan_stop` | `dry_run` · `keep_vars` · `keep_jobs` · `backup` · `revoke_shares` · `note` |
+| `mizan_new_environment` | `carry` · `exclude` · `files` with their text · `from_backup` · `keep_vars` · `reset_temp` · `dry_run` |
+| `mizan_stop` | `dry_run` · `keep_vars` · `keep_jobs` · `backup` · `revoke_shares` · `note` · `reset_temp` |

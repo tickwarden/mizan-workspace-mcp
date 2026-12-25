@@ -1,4 +1,6 @@
 // Workspaces, environments and backups of an account. They become methods of ToolEngine.
+import {resetScratchTmp} from './sandbox.js';
+import {stateDirectory} from './paths.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import {atomicWrite,relativeFor,resolveSafe} from './paths.js';
@@ -86,7 +88,7 @@ export const environmentTools={
   const trashed=this._step('mizan_workspace_restore',journal=>names.flatMap(name=>{try{const r=resolveSafe(this.policy,path.join(rest.restore_root,name),{write:true}),row=this._toTrash(r);journal({kind:'trash',root:r.root,id:row.id,path:r.absolute});return[name];}catch{left.push(name);return[];}}));
   return{...rest,trashed:trashed.length,trashed_paths:trashed.slice(0,list?500:20),...(left.length?{not_trashed:left.slice(0,20)}:{})};
  },
- async _mizan_new_environment({label='fresh',carry_files=false,carry,exclude,from_backup,files,keep_vars=false,dry_run=false}){
+ async _mizan_new_environment({label='fresh',carry_files=false,carry,exclude,from_backup,files,keep_vars=false,reset_temp=true,dry_run=false}){
   if(!this.workspaceStore)throw new Error('workspace_store_unavailable');const carryFiles=carry_files||Boolean(carry||exclude);if(from_backup&&carryFiles)throw new Error('choose_one_of: from_backup, carry_files');
   // Everything is checked before the switch, so that a mistake does not leave the account in a half-filled environment.
   const rows=Object.entries(files??{}),checked=[];if(rows.length||from_backup)this._require('mizan_write');if(rows.length>MAX_NEW_FILES)throw new Error(`too_many_files: at most ${MAX_NEW_FILES}`);
@@ -95,8 +97,9 @@ export const environmentTools={
    const place=path.posix.normalize(name);if(place==='.'||checked.some(x=>x.place===place||x.place.startsWith(`${place}/`)||place.startsWith(`${x.place}/`)))throw new Error(`files_do_not_fit_together: ${name}`);resolveSafe(this.policy,place,{write:true,allowMissing:true});checked.push({place,data});
   }
   const backup=from_backup?await this.backups.verify(this.policy.roots,from_backup):null;
-  if(dry_run)return{...this.workspaceStore.rotate(this.workspaceIdentity,this.owner,{label,carryFiles,carry,exclude,dryRun:true}),...(backup?{from_backup:{files:backup.files,bytes:backup.bytes}}:{}),...(rows.length?{new_files:checked.map(x=>x.place)}:{}),...(keep_vars?{}:{variables_to_clear:this._liveVars().size})};
+  if(dry_run)return{...this.workspaceStore.rotate(this.workspaceIdentity,this.owner,{label,carryFiles,carry,exclude,dryRun:true}),...(backup?{from_backup:{files:backup.files,bytes:backup.bytes}}:{}),...(rows.length?{new_files:checked.map(x=>x.place)}:{}),...(keep_vars?{}:{variables_to_clear:this._liveVars().size}),reset_temp};
   const result=this._rotateEnvironment({label,carryFiles,carry,exclude,keepVars:keep_vars});
+  if(reset_temp)result.temp_reset=resetScratchTmp(stateDirectory(),this.owner);
   if(backup){const{restored,blocked}=await this.backups.restore(this.policy,from_backup,{confirm:true});result.from_backup={restored,blocked};}
   for(const{place,data}of checked){const r=resolveSafe(this.policy,place,{write:true,allowMissing:true});this._folders(r.root,path.dirname(r.absolute));atomicWrite(r.absolute,data,{overwrite:fs.existsSync(r.absolute),root:r.root});}
   return{...result,...(checked.length?{new_files:checked.length}:{})};
