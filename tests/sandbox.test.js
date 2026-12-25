@@ -30,6 +30,20 @@ test('on a shared server each account has its own home and /tmp, which last',{sk
  const a=fixture(t,{privateHome:true});await a.sh('echo mine > "$HOME/note"; echo tmp > /tmp/note');assert.equal((await a.sh('cat "$HOME/note" /tmp/note')).stdout,'mine\ntmp\n');assert.equal(fs.existsSync(path.join(os.homedir(),'note')),false);
  const b=fixture(t,{privateHome:true});assert.equal((await b.sh('cat "$HOME/note" /tmp/note 2>/dev/null; echo end')).stdout,'end\n');
 });
+test('mizan_stop empties /tmp, keeps it with keep_jobs and finishes when a folder is locked',{skip},async t=>{
+ const f=fixture(t,{privateHome:true}),stop=async extra=>JSON.parse((await f.engine.call('mizan_stop',{title:'t',reason:'r',directive:'none',...extra})).content[0].text);
+ const left=async()=>(await f.sh('ls /tmp/note /tmp/locked 2>/dev/null; echo end')).stdout;
+ await f.sh('echo a > /tmp/note');
+ assert.equal((await stop({keep_jobs:true,dry_run:true})).reset_temp,false);
+ assert.equal((await stop({keep_jobs:true})).temp_reset,false);assert.equal(await left(),'/tmp/note\nend\n');
+ assert.equal((await stop({})).temp_reset,true);assert.equal(await left(),'end\n');
+ // Root can remove anything, so the locked folder only shows something for other users.
+ if(process.getuid()!==0){
+  await f.sh('echo a > /tmp/note; mkdir /tmp/locked; echo x > /tmp/locked/f; chmod 500 /tmp/locked');
+  const stopped=await stop({});assert.equal(stopped.action,'stop');assert.equal(stopped.temp_reset,false);assert.doesNotMatch(await left(),/note/);
+  await f.sh('chmod 700 /tmp/locked');assert.equal((await stop({})).temp_reset,true);
+ }
+});
 test('killing a background job ends everything it started',{skip},async t=>{
  const f=fixture(t),started=JSON.parse((await f.engine.call('mizan_shell',{argv:['sh','-c','(sleep 1; echo late > late.txt) & sleep 30'],background:true})).content[0].text);await new Promise(done=>setTimeout(done,200));
  await f.engine.call('mizan_jobs',{action:'kill',job_id:started.job_id});await new Promise(done=>setTimeout(done,1300));assert.equal(fs.existsSync(path.join(f.root,'late.txt')),false);
