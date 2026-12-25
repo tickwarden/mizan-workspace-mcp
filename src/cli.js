@@ -7,7 +7,7 @@ import readline from 'node:readline';
 import {Writable} from 'node:stream';
 import {promisify} from 'node:util';
 import {spawnSync} from 'node:child_process';
-import {loadPolicy,validatePolicy,lintPolicy,isRetired} from './policy.js';
+import {checkPolicyFile,loadPolicy,validatePolicy,lintPolicy,isRetired} from './policy.js';
 import {AuditLog,verifyAuditFile} from './audit.js';
 import {ToolEngine,toolDefinitions} from './tools.js';
 import {LocalAccounts} from './accounts.js';
@@ -65,7 +65,8 @@ function init(args){const target=policyPath();const root=path.resolve(option(arg
 // AI-assisted change (Claude): dry-run of the path guard; reads no file contents.
 function explain(p,target){const check=write=>{if(write&&!p.fs.allowWrite)return{allowed:false,reason:'write_disabled'};try{resolveSafe(p,target,{write,allowMissing:true,allowRoot:!write});return{allowed:true};}catch(e){return{allowed:false,reason:e.message};}};return{path:target,read:check(false),write:check(true)};}
 function readPolicyText(file){try{return fs.readFileSync(file,'utf8');}catch(e){if(e.code==='ENOENT')throw new Error(`there is no policy at ${file} yet. Create one with: ${COMMAND} serve --http  or  ${COMMAND} init`);throw e;}}
-function setPolicy(key,text){const target=policyPath(),prior=readPolicyText(target),raw=JSON.parse(prior),parts=key.split('.');let value;try{value=JSON.parse(text);}catch{throw new Error('the value must be JSON: true, 8788, "text" or ["a","b"]');}if(isRetired(key))throw new Error(key==='admin.tunnel'?`admin.tunnel is gone. A public address opens only with: ${COMMAND} serve --http --tunnel`:`${key} belongs to a removed feature`);let at=raw;for(const part of parts.slice(0,-1)){if(!Object.hasOwn(at,part))at[part]={};at=at[part];if(!at||typeof at!=='object'||Array.isArray(at))throw new Error(`${part} is not a section`);}at[parts.at(-1)]=value;validatePolicy(raw);fs.writeFileSync(`${target}.bak-${Date.now()}`,prior,{mode:0o600,flag:'wx'});const temp=`${target}.tmp-${process.pid}`;fs.writeFileSync(temp,JSON.stringify(raw,null,2)+'\n',{mode:0o600,flag:'wx'});fs.renameSync(temp,target);console.log(`Saved ${key} to ${target}. Restart the server to apply.`);}
+function setPolicy(key,text){const target=policyPath(),prior=readPolicyText(target),raw=JSON.parse(prior),parts=key.split('.');let value;try{value=JSON.parse(text);}catch{throw new Error('the value must be JSON: true, 8788, "text" or ["a","b"]');}if(isRetired(key))throw new Error(key==='admin.tunnel'?`admin.tunnel is gone. A public address opens only with: ${COMMAND} serve --http --tunnel`:`${key} belongs to a removed feature`);let at=raw;for(const part of parts.slice(0,-1)){if(!Object.hasOwn(at,part))at[part]={};at=at[part];if(!at||typeof at!=='object'||Array.isArray(at))throw new Error(`${part} is not a section`);}at[parts.at(-1)]=value;checkPolicyFile(raw,target); // AI-assisted fix (Claude)
+ fs.writeFileSync(`${target}.bak-${Date.now()}`,prior,{mode:0o600,flag:'wx'});const temp=`${target}.tmp-${process.pid}`;fs.writeFileSync(temp,JSON.stringify(raw,null,2)+'\n',{mode:0o600,flag:'wx'});fs.renameSync(temp,target);console.log(`Saved ${key} to ${target}. Restart the server to apply.`);}
 // AI-assisted change (Claude): `mizan config edit`. The editor only touches a private draft;
 // the live policy is replaced after the draft passes validation.
 function openEditor(file){
@@ -90,7 +91,7 @@ function editPolicy(file){
   const next=fs.readFileSync(draft,'utf8');
   if(next===prior){console.log('No changes.');return;}
   keep=true;
-  try{validatePolicy(JSON.parse(next));}catch(e){throw new Error(`invalid policy, ${target} not changed: ${e.message}. Your edit is kept in ${draft}`);}
+  try{checkPolicyFile(JSON.parse(next),target);}catch(e){throw new Error(`invalid policy, ${target} not changed: ${e.message}. Your edit is kept in ${draft}`);}
   if(fs.readFileSync(target,'utf8')!==prior)throw new Error(`${target} changed while you were editing. Your edit is kept in ${draft}`);
   fs.writeFileSync(`${target}.bak-${Date.now()}`,prior,{mode:0o600,flag:'wx'});
   fs.renameSync(draft,target);keep=false;

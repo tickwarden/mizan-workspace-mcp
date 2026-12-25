@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {assertMovable,atomicWrite,isSensitivePath,looksLikeCredential,pinned,readRegular,relativeFor,resolveSafe,sha256,within} from './paths.js';
+import {assertDestination,assertMovable,atomicWrite,isSensitivePath,looksLikeCredential,pinned,readRegular,relativeFor,resolveSafe,sha256,within} from './paths.js';
 import {compileGlob} from './glob.js';
 import {RegexSearch} from './regex-search.js';
 import {walkWorkspace} from './gitignore.js';
@@ -42,6 +42,7 @@ function lineRange(text,first,last){
  const all=lines(text),count=all.length;if(last<first)throw new Error('end_line_is_before_start_line');if(first>count||last>count)throw new Error(`line_out_of_range: the file has ${count} lines`);
  const start=all.slice(0,first-1).join('').length;return{start,end:start+all.slice(first-1,last).join('').length};
 }
+const MAX_MATCHES=10_000;
 /** Where one edit changes the text, as {start,end,text}. */
 async function changesOf(text,edit){
  const{old_str,new_str,replace_all=false,regex=false,ignore_space=false,occurrence,place='replace',start_line,end_line=start_line}=edit;let found;
@@ -54,7 +55,9 @@ async function changesOf(text,edit){
  }
  if(end_line!==undefined)throw new Error('start_line_required');if(old_str===undefined)throw new Error('old_str_or_start_line_required');
  if(!old_str)throw new Error('old_text_not_found');
- if(regex){const search=new RegexSearch(old_str,'gm');try{found=await search.replacements(text,new_str);}finally{await search.close();}}
+ if(regex){const search=new RegexSearch(old_str,'gm');try{found=await search.replacements(text,new_str,MAX_MATCHES+1);}finally{await search.close();}
+  // AI-assisted fix (Claude): refuse instead of silently replacing only the first matches.
+  if(found.length>MAX_MATCHES)throw new Error(`too_many_matches: more than ${MAX_MATCHES}; narrow the pattern`);}
  else if(ignore_space){const parts=old_str.trim().split(/\s+/).filter(Boolean);if(!parts.length)throw new Error('old_text_not_found');found=[...text.matchAll(new RegExp(parts.map(escapeRegex).join('\\s+'),'g'))].map(m=>({start:m.index,end:m.index+m[0].length,text:new_str}));}
  else{found=[];for(let at=text.indexOf(old_str);at>=0;at=text.indexOf(old_str,at+old_str.length))found.push({start:at,end:at+old_str.length,text:new_str});}
  if(!found.length)throw new Error('old_text_not_found');
@@ -183,7 +186,8 @@ export const fileTools={
    if(a.root!==b.root&&!copy)throw new Error('cross_root_move_refused');assertMovable(this.policy,a);const st=fs.lstatSync(a.absolute);if(st.isSymbolicLink())throw new Error('symlink_refused');
    if(st.isDirectory()&&within(a.absolute,b.absolute))throw new Error('destination_inside_source');
    const taken=file=>planned.has(file)||Boolean(present(file));if(rename_existing&&taken(b.absolute))b=resolveSafe(this.policy,freeName(b.absolute,taken),{write:true,allowMissing:true});
-   if(planned.has(b.absolute)||!overwrite&&present(b.absolute))throw new Error('destination_exists');if(!mkdirp)needFolder(b.absolute);planned.add(b.absolute);return{a,b,file:st.isFile()};
+   if(planned.has(b.absolute)||!overwrite&&present(b.absolute))throw new Error('destination_exists');
+   assertDestination(this.policy,a,b);if(!mkdirp)needFolder(b.absolute);planned.add(b.absolute);return{a,b,file:st.isFile()};
   }),done=plan.map(({a,b})=>({from:a.relative,to:b.relative})),result={...(moves?{[copy?'copied':'moved']:done}:done[0]),...(copy&&!moves?{copied:true}:{})};if(dry_run)return{dry_run:true,...result};
   this._step('mizan_move',note=>{for(const{a,b,file}of plan){
    if(mkdirp){const dirs=this._folders(b.root,path.dirname(b.absolute));if(dirs.length)note({kind:'mkdir',dirs});}
@@ -223,7 +227,8 @@ export const fileTools={
   const r=resolveSafe(this.policy,input,{allowRoot:true}),matches=compileGlob(pattern,{ignoreCase:true}),left=nameFilter(exclude),scan=this._walk(r,respect_gitignore),newer=newer_than_hours===undefined?null:Date.now()-newer_than_hours*3_600_000;
   const rows=scan.items.map(file=>({file,folder:scan.folders.has(file),name:relativeFor(r.root,file)})).filter(x=>(matches(x.name)||!pattern.includes('/')&&matches(path.basename(x.file)))&&!left(x.name)).filter(x=>{if(larger_than===undefined&&newer===null)return true;const st=present(x.file);return st&&!x.folder&&(larger_than===undefined||st.size>larger_than)&&(newer===null||st.mtimeMs>=newer);});
   if(count){const types={};let bytes=0,folders=0;for(const x of rows)if(x.folder)folders++;else{const type=path.extname(x.name).toLowerCase()||'(none)';types[type]=(types[type]??0)+1;bytes+=present(x.file)?.size??0;}return{files:rows.length-folders,folders,bytes,types:Object.fromEntries(Object.entries(types).sort((a,b)=>b[1]-a[1]).slice(0,40)),partial:scan.partial};}
-  const total=rows.length,limit=Math.min(max_results,500);if(sort==='name'&&!details)rows.length=Math.min(total,limit);
+  // AI-assisted fix (Claude): sort everything before cutting, else the first results depend on the walk order.
+  const total=rows.length,limit=Math.min(max_results,500);
   const answer=this._rows(rows,{details,sort,key:'results'}),results=answer.results.slice(0,limit);return{results,partial:scan.partial||results.length<total};
  },
  async _mizan_search({pattern,path:input='.',fixed=true,case_sensitive=false,max_results=50,respect_gitignore=true,glob,exclude,context=0,files_only=false,count=false,whole_word=false}){

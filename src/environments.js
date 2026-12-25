@@ -60,6 +60,8 @@ export const environmentTools={
   const{roots}=this.policy;if(action==='list')return{backups:this.backups.list(roots)};
   if(action!=='create'&&!backup_id)throw new Error('backup_id_required');
   if(action==='verify')return this.backups.verify(roots,backup_id);
+  // AI-assisted fix (Claude): delete and pin change what can be recovered, so a read-only policy refuses them.
+  if((action==='delete'||action==='pin')&&!this.policy.fs.allowWrite)throw new Error('write_disabled');
   if(action==='delete')return this.backups.delete(roots,backup_id);
   if(action==='pin')return this.backups.pin(roots,backup_id,pinned);
   if(action==='files'){const{files,...rest}=this.backups.files(this.policy,backup_id,{pattern:input}),part=page(files,{offset});return{backup_id,...rest,files:part.shown,...part.rest};}

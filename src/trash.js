@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {assertMovable,atomicWrite,pinned,readRegular,relativeFor,resolveSafe,sha256,stateDirectory} from './paths.js';
+import {assertDestination,assertMovable,atomicWrite,pinned,readRegular,relativeFor,resolveSafe,sha256,stateDirectory} from './paths.js';
 import {relocate} from './files.js';
 import {page} from './excerpt.js';
 import {cut,hidden,isText,nameFilter,onlyOne,since as timeOf,stamp} from './util.js';
@@ -32,6 +32,7 @@ export const trashTools={
  _fromTrash(root,id,to){
   const{dir,rows}=readTrashRows(root),row=rows.find(x=>x.id===id),source=path.join(dir,id);if(!row||!fs.existsSync(source))throw new Error('trash_entry_not_found');
   const r=resolveSafe(this.policy,path.join(root,to??row.original),{write:true,allowMissing:true});if(r.root!==root)throw new Error('cross_root_move_refused');if(!gone(r.absolute))throw new Error('restore_destination_exists');
+  assertDestination(this.policy,{root,absolute:source},r);
   const dirs=this._folders(root,path.dirname(r.absolute));relocate(root,source,r.absolute);keepTrashRows(root,x=>x.id!==id);return{row,r,dirs};
  },
 
