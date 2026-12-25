@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Over HTTP, `mizan_audit_export` `tail` and `summary` work again, and `verify` checks the log file instead of reporting it as kept in memory (AI-written fix, not tested).
+
 Review by Claude (AI). See CREDITS.md.
 
 ### Security
