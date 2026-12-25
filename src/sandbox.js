@@ -22,12 +22,21 @@ export function isolationOf(policy){
  if(policy.shell.sandbox==='off')return'none';
  return sandboxAvailable()?'bubblewrap':policy.shell.sandbox==='require'?'unavailable':'none';
 }
+const scratchOf=(state,privateHome)=>path.join(os.tmpdir(),`mizan-shell-${process.getuid()}`,sha256(Buffer.from(`${state}\0${privateHome}`)).slice(0,32));
+/** AI-written (Claude): empties the private /tmp of an account. The /tmp of the machine is never touched. */
+export function resetScratchTmp(stateDir,privateHome){
+ if(privateHome===null||typeof process.getuid!=='function')return false;
+ const tmp=path.join(scratchOf(path.resolve(stateDir),privateHome),'tmp'),st=fs.lstatSync(tmp,{throwIfNoEntry:false});
+ if(!st?.isDirectory()||st.uid!==process.getuid())return false;
+ for(const name of fs.readdirSync(tmp))fs.rmSync(path.join(tmp,name),{recursive:true,force:true});
+ return true;
+}
 /** `privateHome` names the account on a server where several accounts share one operating-system user. */
 export function sandboxCommand(policy,{argv,cwd,env,stateDir,privateHome=null}){
  const args=[...BASE],state=path.resolve(stateDir),home=os.homedir(),roots=policy.roots;
  const passed={...env};
  if(privateHome!==null){
-  const scratch=path.join(os.tmpdir(),`mizan-shell-${process.getuid()}`,sha256(Buffer.from(`${state}\0${privateHome}`)).slice(0,32));
+  const scratch=scratchOf(state,privateHome);
   const own=path.join(scratch,'home'),tmp=path.join(scratch,'tmp');
   for(const dir of [path.dirname(scratch),scratch,own,tmp]){fs.mkdirSync(dir,{recursive:true,mode:0o700});const st=fs.lstatSync(dir);if(!st.isDirectory()||st.uid!==process.getuid())throw new Error('sandbox_directory_unsafe');fs.chmodSync(dir,0o700);}
   if(path.dirname(home)!==home&&fs.existsSync(home)){

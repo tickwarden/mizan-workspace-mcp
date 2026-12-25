@@ -21,6 +21,19 @@ function weigh(file){
 }
 
 export const trashTools={
+ /** AI-written (Claude): a path that may be read or copied, also inside an entry of the trash. The rules of the original path still apply. */
+ _readable(input){
+  const r=resolveSafe(this.policy,input,{trash:true}),parts=r.relative.split('/');
+  if(!parts.some(x=>x.toLowerCase()==='.mizan-trash'))return r;
+  const[top,id,...rest]=parts,row=top==='.mizan-trash'&&/^[a-f0-9]{32}$/.test(id??'')&&readTrashRows(r.root).rows.find(x=>x.id===id);if(!row)throw new Error('protected_path');
+  const stack=[[r.absolute,[row.original,...rest].join('/')]];let seen=0;
+  while(stack.length){
+   const[file,original]=stack.pop();if(hidden(this.policy,original))throw new Error('denied_read_path');
+   if(!fs.lstatSync(file).isDirectory())continue;
+   for(const name of fs.readdirSync(file)){if(++seen>this.policy.fs.maxEntries)throw new Error('subtree_too_large_to_verify');stack.push([path.join(file,name),`${original}/${name}`]);}
+  }
+  return r;
+ },
  /** Moves a checked file or folder to the trash of its root. */
  _toTrash(r,{id=crypto.randomBytes(16).toString('hex'),note,original=r.relative}={}){
   assertMovable(this.policy,r);const dir=trashDir(r.root);fs.mkdirSync(dir,{recursive:true,mode:0o700});const target=path.join(dir,id);relocate(r.root,r.absolute,target);

@@ -60,12 +60,13 @@ export function assertDestination(policy,source,target){
   }
 }
 
-export function resolveSafe(policy,input,{write=false,allowMissing=false,allowRoot=false}={}) {
+export function resolveSafe(policy,input,{write=false,allowMissing=false,allowRoot=false,trash=false}={}) {
   if(typeof input!=='string'||!input||input.includes('\0'))throw new Error('invalid_path');
   const absolute=path.resolve(path.isAbsolute(input)?input:path.join(policy.roots[0],input));
   const root=policy.roots.find(r=>within(r,absolute)); if(!root)throw new Error('outside_roots');
   const relative=relativeFor(root,absolute); if(relative==='.'&&!allowRoot)throw new Error('root_operation_refused');
-  if(TRASH.test(relative))throw new Error('protected_path');
+  // AI-written (Claude): `trash` lets reading and copying reach the trash. Writing there stays refused.
+  if(TRASH.test(relative)&&(!trash||write))throw new Error('protected_path');
   if(SECRET.test(relative))throw new Error(write?'protected_path':'sensitive_path');
   if(isDeniedPath(policy,relative,write))throw new Error(write?'denied_write_path':'denied_read_path');
   if(write&&LOCKED.test(relative))throw new Error('protected_path');

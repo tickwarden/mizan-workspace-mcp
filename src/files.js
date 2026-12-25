@@ -116,7 +116,7 @@ export const fileTools={
   flush();return{content};
  },
  _readOne(input,{start_line=1,end_line,start_char=0,tail,find,context=2,numbers=false,encoding='utf8',info=false},max,pictureRoom=MAX_IMAGE_BYTES){
-  const r=resolveSafe(this.policy,input),bytes=readRegular(r.absolute,this.policy.fs.maxReadBytes,r.root),hash=sha256(bytes);
+  const r=this._readable(input),bytes=readRegular(r.absolute,this.policy.fs.maxReadBytes,r.root),hash=sha256(bytes);
   if(info){const st=fs.statSync(r.absolute),text=isText(bytes);return{path:r.relative,bytes:bytes.length,...(text?{lines:lines(bytes.toString('utf8')).length}:{}),text,modified:stamp(st.mtimeMs),executable:(st.mode&0o100)!==0,sha256:hash};}
   const mimeType=encoding==='utf8'?imageType(bytes):null;
   if(mimeType){
@@ -182,7 +182,7 @@ export const fileTools={
   if(moves&&(from!==undefined||to!==undefined))throw new Error('choose_one_of: from and to, moves');if(!moves&&(from===undefined||to===undefined))throw new Error('from_and_to_required');
   onlyOne({overwrite,rename_existing},'overwrite','rename_existing');const planned=new Set();
   const plan=(moves??[{from,to}]).map(row=>{
-   const a=resolveSafe(this.policy,row.from,{write:!copy});let b=resolveSafe(this.policy,row.to,{write:true,allowMissing:true});if(copy)resolveSafe(this.policy,row.from);
+   const a=copy?this._readable(row.from):resolveSafe(this.policy,row.from,{write:true});let b=resolveSafe(this.policy,row.to,{write:true,allowMissing:true});
    if(a.root!==b.root&&!copy)throw new Error('cross_root_move_refused');assertMovable(this.policy,a);const st=fs.lstatSync(a.absolute);if(st.isSymbolicLink())throw new Error('symlink_refused');
    if(st.isDirectory()&&within(a.absolute,b.absolute))throw new Error('destination_inside_source');
    const taken=file=>planned.has(file)||Boolean(present(file));if(rename_existing&&taken(b.absolute))b=resolveSafe(this.policy,freeName(b.absolute,taken),{write:true,allowMissing:true});
