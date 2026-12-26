@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Removed the Fly.io deployment: `fly.toml`, the Docker image, its policy, workflow and tests. The `Serve` workflow with the relay remains (AI-written, not tested).
+- `Serve` checks `/healthz` every 30 seconds and stops with exit code 1 on `"ok":false`, after saving the state (AI-written, not tested).
+
 - `mizan_read` and `mizan_move` with `copy:true` reach files in `.mizan-trash`; writing there stays refused, and `mizan_empty_trash` deletes (AI-written, not tested).
 - `mizan_stop` and `mizan_new_environment` take `reset_temp` (default true), which empties the private `/tmp` of the account; `false` keeps it. `mizan_stop` with `keep_jobs:true` also keeps it (AI-written, not tested).
 
