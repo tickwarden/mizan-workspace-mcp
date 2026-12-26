@@ -39,3 +39,5 @@ They are separate programs, not part of the npm package.
 ## Review of 0.11.0 (December 2026)
 
 Written by Claude (Anthropic): the fixes listed under "Unreleased" in CHANGELOG.md. In the code they are marked "AI-assisted fix (Claude)" or "AI-written (Claude)". The fixed code was not tested, and no person had reviewed it at the time of writing.
+
+- `.github/workflows/serve.yml`, step "Simulate mizan-workspace-mcp.dev": written with AI assistance (Claude).
