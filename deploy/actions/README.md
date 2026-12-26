@@ -9,5 +9,7 @@ Claude/ChatGPT and the GitHub OAuth App only ever see the relay address.
 4. Repository secrets: `MIZAN_RELAY_SECRET`, `MIZAN_GITHUB_CLIENT_SECRET`, `MIZAN_STATE_PASSWORD` (20+ characters).
 5. Actions, "Serve", Run workflow. Add `https://<relay>/mcp` to the client once.
 
+The workflow asks `<relay>/healthz` every 30 seconds. An answer with `"ok":false` stops the server, saves the state, cleans the runner and fails the run with exit code 1.
+
 State is saved when a run ends or is cancelled. A killed runner loses that run's changes.
 Running a server on hosted runners may break GitHub's terms for Actions.

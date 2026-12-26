@@ -27,6 +27,9 @@ export async function run(env,{open=openTunnel,find=findCloudflared,wait=reachab
   {stdio:'inherit',env:{...env,MIZAN_CONFIG:config,MIZAN_STATE_DIR:state,MIZAN_PUBLIC_URL:relay.origin,MIZAN_CLIENT_IP_HEADER:'x-mizan-client-ip'}});
  const serverGone=new Promise(done=>server.once('exit',()=>done('server')));
  let tunnel;const timer=new AbortController();
+ // A stop signal ends the run like the time budget does, so the server and the tunnel are closed first.
+ let onSignal;const stopRequested=new Promise(done=>{onSignal=()=>done('time');});
+ for(const name of ['SIGINT','SIGTERM'])process.once(name,onSignal);
  try{
   tunnel=await open(await find(state,log),policy.admin.port,state,{hostHeader:relay.host});
   if(env.GITHUB_ACTIONS)log(`::add-mask::${tunnel.url}`);
@@ -34,10 +37,11 @@ export async function run(env,{open=openTunnel,find=findCloudflared,wait=reachab
   const response=await fetcher(`${relay.origin}/__relay/origin`,{method:'PUT',headers:{authorization:`Bearer ${secret}`},body:tunnel.url});
   if(response.status!==204)throw new Error(`the relay refused the address: HTTP ${response.status}`);
   log(`Serving at ${relay.origin}/mcp`);
-  const ended=await Promise.race([serverGone,tunnel.exited.then(()=>'tunnel'),sleep(minutes*60_000,'time',{signal:timer.signal})]);
+  const ended=await Promise.race([stopRequested,serverGone,tunnel.exited.then(()=>'tunnel'),sleep(minutes*60_000,'time',{signal:timer.signal})]);
   if(ended!=='time')throw new Error(`the ${ended} stopped`);
  }finally{
   timer.abort();tunnel?.stop();
+  for(const name of ['SIGINT','SIGTERM'])process.removeListener(name,onSignal);
   if(server.exitCode===null&&server.signalCode===null){server.kill('SIGTERM');await serverGone;}
  }
 }
