@@ -25,8 +25,7 @@
     "CHANGELOG.md",
     "SECURITY.md",
     "TOOLS.md",
-    "CREDITS.md",
-    "mizan.config.example.json"
+    "CREDITS.md"
   ],
   "bin": {
     "mizan": "src/cli.js"

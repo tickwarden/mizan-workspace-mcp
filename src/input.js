@@ -1,3 +1,4 @@
+import {PAGE_STYLE} from './page-style.js';
 import crypto from 'node:crypto';
 import {compileGlob} from './glob.js';
 
@@ -35,7 +36,7 @@ function valueForField(field,raw){
  return value;
 }
 const titleOf=text=>{const title=String(text??'').trim();if(!title)inputError('title_required');if(title.length>MAX_TITLE)inputError(`title_too_long: at most ${MAX_TITLE} characters; details takes the rest`);return title;};
-function page(title,body){return`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="same-origin"><title>${esc(title)} · Mizan</title><style>:root{color-scheme:light dark;--bg:#0a1220;--panel:#131f32;--fg:#e7edf7;--muted:#9aabc2;--line:#273851;--mint:#48d1a0;--err:#ff9b9b}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif}.wrap{max-width:680px;margin:7vh auto;padding:24px}.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:24px}h1{font-size:24px;margin-top:0}.muted{color:var(--muted);font-size:14px}.details{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block;font-weight:650;margin:18px 0 7px}input,textarea,button{font:inherit}input[type=text],input[type=password],input[type=number],textarea{display:block;width:100%;padding:12px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}textarea{min-height:9em}.option{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--line);border-radius:9px;margin:8px 0}.option input{margin-top:5px}.help{font-size:13px;color:var(--muted);margin:4px 0}.secret{color:#ffd080;font-size:13px}.actions{display:flex;gap:10px;margin-top:24px}button{border:0;border-radius:9px;padding:11px 16px;background:var(--mint);color:#041a14;font-weight:750;cursor:pointer}.cancel{background:#34445b;color:var(--fg)}.error{color:var(--err)}</style><main class="wrap"><section class="card">${body}</section></main></html>`;}
+function page(title,body){return`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="same-origin"><title>${esc(title)} · Mizan</title><style>${PAGE_STYLE}</style><main class="wrap"><section class="card">${body}</section></main></html>`;}
 async function formBody(req){let size=0,parts=[];for await(const part of req.iterator({destroyOnReturn:false})){size+=part.length;if(size>65536)return null;parts.push(part);}return new URLSearchParams(Buffer.concat(parts).toString('utf8'));}
 const asText=value=>typeof value==='string'?value:JSON.stringify(value);
 

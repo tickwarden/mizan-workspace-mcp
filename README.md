@@ -47,7 +47,7 @@ The free address changes when Mizan restarts, and the connector then has to be a
   ```sh
   MIZAN_PUBLIC_URL=https://mcp.example.com mizan serve --http
   ```
-- **A server that is always on.** [deploy/fly/README.md](deploy/fly/README.md) has the steps for Fly.io.
+- **GitHub Actions behind a relay.** [deploy/actions/README.md](deploy/actions/README.md) keeps one address while the runner changes. A run ends after a few hours.
 
 ### The personal address
 
@@ -147,5 +147,19 @@ Create a GitHub OAuth app with the callback `https://YOUR-HOST/oauth/github/call
 
 - Sign-in is OAuth with PKCE, with dynamic client registration and client metadata documents. Allowed callbacks are those of Claude and ChatGPT, loopback addresses, and entries in `oauth.redirectUris`. Terminal programs can use the device flow at `/device`.
 - MCP versions `2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, over stdio and streamable HTTP. The HTTP event stream only keeps the connection alive; the server sends no notifications on its own. Through a quick tunnel there is none, because Cloudflare holds such streams back. MCP tasks, sampling and elicitation are missing.
+
+## Before you share a folder
+
+Mizan has had no independent security review. The policy decides which tools are offered, but it is not a sandbox: a shell command can do whatever its operating-system user can, unless bubblewrap or the container mode limits it. Start narrow (`mizan init` writes a read-only policy), allow single commands rather than whole interpreters, and read [SECURITY.md](SECURITY.md).
+
+## Data and privacy
+
+- State lives in `~/.mizan` (or `MIZAN_STATE_DIR`). It holds accounts, grants, backups, undo data, shares and logs, mostly unencrypted. Protect it like a password store.
+- Passwords are kept as scrypt hashes and access tokens as SHA-256 hashes. Keys of personal addresses are kept as they are.
+- The audit log is a local hash chain. `mizan audit verify FILE --expect-head HASH` detects changes, but whoever controls the server can rewrite the whole chain.
+
+## Running from source
+
+Clone the repository and use `node src/cli.js` wherever this page says `mizan`. There are no dependencies to install. `npm run verify` runs the syntax and tool checks, the tests and a package check.
 
 Run `mizan help` for all commands. See also [SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md).

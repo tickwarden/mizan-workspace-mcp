@@ -100,7 +100,7 @@ export const environmentTools={
   if(dry_run)return{...this.workspaceStore.rotate(this.workspaceIdentity,this.owner,{label,carryFiles,carry,exclude,dryRun:true}),...(backup?{from_backup:{files:backup.files,bytes:backup.bytes}}:{}),...(rows.length?{new_files:checked.map(x=>x.place)}:{}),...(keep_vars?{}:{variables_to_clear:this._liveVars().size}),reset_temp};
   const result=this._rotateEnvironment({label,carryFiles,carry,exclude,keepVars:keep_vars});
   if(reset_temp)result.temp_reset=resetScratchTmp(stateDirectory(),this.owner);
-  if(backup){const{restored,blocked}=await this.backups.restore(this.policy,from_backup,{confirm:true});result.from_backup={restored,blocked};}
+  if(backup){const{restored,blocked}=await this.backups.restore(this.policy,from_backup,{confirm:true});result.from_backup={files:backup.files,bytes:backup.bytes,restored,blocked};}
   for(const{place,data}of checked){const r=resolveSafe(this.policy,place,{write:true,allowMissing:true});this._folders(r.root,path.dirname(r.absolute));atomicWrite(r.absolute,data,{overwrite:fs.existsSync(r.absolute),root:r.root});}
   return{...result,...(checked.length?{new_files:checked.length}:{})};
  },

@@ -57,6 +57,7 @@ jobs:
           MIZAN_GITHUB_CLIENT_ID: ${{ vars.MIZAN_GITHUB_CLIENT_ID }}
           MIZAN_GITHUB_CLIENT_SECRET: ${{ secrets.MIZAN_GITHUB_CLIENT_SECRET }}
           MIZAN_ALLOWED_LOGINS: ${{ vars.MIZAN_ALLOWED_LOGINS }}
+          MIZAN_POLICY: ${{ vars.MIZAN_POLICY }}
         run: node deploy/actions/serve.js
 
       - name: Seal state
@@ -76,6 +77,10 @@ jobs:
           path: ${{ runner.temp }}/out/state.bin
           retention-days: 30
           if-no-files-found: error
+
+      - name: Clean up
+        if: always()
+        run: rm -rf "$MIZAN_DATA_DIR" "$RUNNER_TEMP/in" "$RUNNER_TEMP/out"
 
       - name: Start the next run
         if: success() && inputs.auto_renew == true
