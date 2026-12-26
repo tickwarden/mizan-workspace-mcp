@@ -1,8 +1,0 @@
-*
-!package.json
-!src
-!docker-entrypoint.sh
-# The parent folders are listed because the Fly.io builder does not find config.json without them.
-!deploy/
-!deploy/fly/
-!deploy/fly/config.json

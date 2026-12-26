@@ -114,8 +114,7 @@ export async function startHttpServer(basePolicy,{host=basePolicy.admin.host,por
  const activeMcpStreams=()=>[...mcpStreams.values()].reduce((n,set)=>n+set.size,0);
  const server=http.createServer(async(req,res)=>{
   let u;try{u=new URL(req.url,'http://local.invalid');}catch{res.writeHead(400);return res.end('Bad Request');}
-  // Fly's private-network health checks use the Machine address as Host, not the public hostname.
-  // Keep this unauthenticated probe ahead of public-host validation so Fly can mark the Machine healthy.
+  // Health probes may use an internal address as Host, so this unauthenticated check comes before host validation.
   if(u.pathname==='/healthz'&&req.method==='GET')return json(res,200,{ok:true,service:'mizan-workspace-mcp',protocol:PROTOCOL});
   const localName=['127.0.0.1','localhost','[::1]'].includes((req.headers.host||'').replace(/:\d+$/,''));
   // With a tunnel, programs on this computer may still use the local address. Cloudflare never passes such a name on.
