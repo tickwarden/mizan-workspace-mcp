@@ -50,11 +50,11 @@ export async function findCloudflared(stateDir,log=()=>{}){
  * Resolves with {url, exited, stop, connected} as soon as Cloudflare assigns the address. The address does not work yet
  * at that time: see `reachable`. `http2` is for networks that block QUIC, which cloudflared uses by default.
  */
-export function openTunnel(binary,port,stateDir,{timeoutMs=45_000,http2=false}={}){
+export function openTunnel(binary,port,stateDir,{timeoutMs=45_000,http2=false,hostHeader}={}){
  // A named-tunnel configuration in the user's home would otherwise take over.
  const config=path.join(stateDir,'bin','quick-tunnel.yml');fs.mkdirSync(path.dirname(config),{recursive:true,mode:0o700});fs.writeFileSync(config,'{}\n',{mode:0o600});
  return new Promise((resolve,reject)=>{
-  const child=spawn(binary,['tunnel','--config',config,'--no-autoupdate',...(http2?['--protocol','http2']:[]),'--url',`http://127.0.0.1:${port}`],{stdio:['ignore','ignore','pipe']});
+  const child=spawn(binary,['tunnel','--config',config,'--no-autoupdate',...(http2?['--protocol','http2']:[]),...(hostHeader?['--http-host-header',hostHeader]:[]),'--url',`http://127.0.0.1:${port}`],{stdio:['ignore','ignore','pipe']});
   let text='',settled=false,registered=false,ended;const exited=new Promise(done=>{ended=done;}),stop=()=>child.kill();
   const fail=reason=>{if(settled)return;settled=true;clearTimeout(timer);stop();const line=text.split('\n').filter(x=>/ ERR |failed/i.test(x)).at(-1)?.replace(/^\S+ \w+ /,'');reject(new Error(`the public address could not be opened: ${line||reason}. ${ELSEWHERE}`));};
   const timer=setTimeout(()=>fail('no answer from Cloudflare'),timeoutMs);

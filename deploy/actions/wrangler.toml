@@ -1,0 +1,8 @@
+name = "mizan-relay"
+main = "relay.js"
+compatibility_date = "2026-12-01"
+
+# Create it with: npx wrangler kv namespace create RELAY
+[[kv_namespaces]]
+binding = "RELAY"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
