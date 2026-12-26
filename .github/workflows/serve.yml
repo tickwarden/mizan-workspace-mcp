@@ -57,24 +57,8 @@ jobs:
           MIZAN_GITHUB_CLIENT_ID: ${{ vars.MIZAN_GITHUB_CLIENT_ID }}
           MIZAN_GITHUB_CLIENT_SECRET: ${{ secrets.MIZAN_GITHUB_CLIENT_SECRET }}
           MIZAN_ALLOWED_LOGINS: ${{ vars.MIZAN_ALLOWED_LOGINS }}
-        run: |
-          set -euo pipefail
-          message='Mizan health check returned ok:false. Backing up, cleaning up and stopping.'
-          node deploy/actions/serve.js &
-          server=$!
-          trap 'kill -TERM "$server" 2>/dev/null || true' INT TERM
-          while kill -0 "$server" 2>/dev/null; do
-            sleep 30 &
-            wait $! || true
-            body="$(curl --silent --max-time 10 "${MIZAN_RELAY_URL%/}/healthz" || true)"
-            if [[ "$body" =~ \"ok\"[[:space:]]*:[[:space:]]*false ]]; then
-              echo -e "\033[1;31m${message}\033[0m"
-              kill -TERM "$server" 2>/dev/null || true
-              wait "$server" || true
-              exit 1
-            fi
-          done
-          wait "$server"
+          MIZAN_POLICY: ${{ vars.MIZAN_POLICY }}
+        run: node deploy/actions/serve.js
 
       - name: Seal state
         id: seal

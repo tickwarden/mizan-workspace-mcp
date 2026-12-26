@@ -2,8 +2,12 @@
 
 ## Unreleased
 
-- Removed the Fly.io deployment: `fly.toml`, the Docker image, its policy, workflow and tests. The `Serve` workflow with the relay remains (AI-written, not tested).
-- `Serve` checks `/healthz` every 30 seconds and stops with exit code 1 on `"ok":false`, after saving the state (AI-written, not tested).
+- The pages a browser shows (sign-in, accounts, device, input forms, admin console) share one stylesheet, `src/page-style.js`: light and dark themes, focus rings, button and link motion, and no motion with `prefers-reduced-motion`.
+- `mizan_new_environment` with `from_backup` reports `files` and `bytes` of the backup next to `restored` and `blocked`.
+- Removed `scripts/image-tools.sh` (it checked the old Docker image) and `mizan.config.example.json` (nothing referred to it; `mizan init` writes the starter policy).
+- Removed the Fly.io deployment: `fly.toml`, the Docker image, its policy, workflow, smoke scripts and tests.
+- `Serve` (GitHub Actions) asks the relay's `/healthz` every 24 seconds. Three failed checks in a row stop the run with exit code 1, after the state is saved. The check runs inside `deploy/actions/serve.js`; the earlier shell loop never saw a failure, because the server answers `ok:true` or nothing.
+- `Serve` reads the policy from the repository variable `MIZAN_POLICY` (JSON, merged over the defaults). Sign-in, the folders, the admin console and session isolation stay fixed.
 
 - `mizan_read` and `mizan_move` with `copy:true` reach files in `.mizan-trash`; writing there stays refused, and `mizan_empty_trash` deletes (AI-written, not tested).
 - `mizan_stop` and `mizan_new_environment` take `reset_temp` (default true), which empties the private `/tmp` of the account; `false` keeps it. `mizan_stop` with `keep_jobs:true` also keeps it (AI-written, not tested).
@@ -96,7 +100,7 @@ Server image:
 
 Back after their removal in 0.8.0:
 
-- `mizan_transfer_file` copies files from the folders in `transfer.sources`. It now also takes paths relative to such a folder, and its copies can be undone. On the Fly server the folder is `/state/uploads`.
+- `mizan_transfer_file` copies files from the folders in `transfer.sources`. It now also takes paths relative to such a folder, and its copies can be undone. On a server that sets it, the folder is named in the policy.
 - `mizan_stop` now also works on servers without accounts.
 
 Security:
@@ -156,9 +160,9 @@ Removed, because unused:
 
 ## 0.7.1 — 2026-12-23
 
-- Fix (Fly): the server read an empty folder after the volume mount moved from `/data` to `/state`, hiding existing accounts, grants and files. It now uses `/state/state`, and logs the state directory with account and grant counts at startup.
-- Fix (Fly): the image shipped with shell and network off. The earlier open policy is back.
-- Fix (Fly): sign-in limits count per visitor, not for everyone behind the proxy.
+- Fix: the server read an empty state folder after the volume mount moved, hiding existing accounts, grants and files. It now logs the state directory with account and grant counts at startup.
+- Fix: the production image shipped with shell and network off. The earlier open policy is back.
+- Fix: sign-in limits count per visitor, not for everyone behind the proxy.
 - Fix: a restart during sign-in no longer fails with `invalid_grant`; admin and account sessions also survive it.
 - Fix: a guard lock no longer spreads to other conversations of the same account.
 - Fix: `mizan_new_environment` with `carry_files:true` copied the workspace into itself.
@@ -179,7 +183,7 @@ Removed, because unused:
 
 ## 0.5.0 — 2026-12-23
 
-- Add the OAuth device flow (`/device`) and a Fly.io deployment example.
+- Add the OAuth device flow (`/device`).
 - Add optional Docker isolation for `mizan_shell` (`shell.container`).
 - Admin console previews policy changes and asks before saving a weaker one; add `mizan policy diff`.
 - Fix: overwrites keep file permissions.
@@ -208,7 +212,6 @@ Removed, because unused:
 - Add local accounts with one-time invites (`oauth.localAccounts`, `mizan account`).
 - Persist the undo journal across restarts (`fs.persistUndo`) and re-check policy before undoing.
 - Add `shell.denyCommands`, `shell.denyArgs` and `*`/`?` wildcards in shell rules.
-- Add a Dockerfile.
 - Add background shell jobs (`mizan_shell` `background:true`, `mizan_jobs`), `tools.perMinute`, `admin.lockPolicy` and `mizan policy set`.
 - Rotate full audit logs (`audit.rotate`, default on) instead of refusing every tool call.
 - Bound the undo journal (50 entries, 8 MiB).

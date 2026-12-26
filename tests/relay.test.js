@@ -8,7 +8,7 @@ import {EventEmitter} from 'node:events';
 import {spawn} from 'node:child_process';
 import {handle} from '../deploy/actions/relay.js';
 import {save,restore} from '../deploy/actions/state.js';
-import {run} from '../deploy/actions/serve.js';
+import {run,settings,watchHealth} from '../deploy/actions/serve.js';
 
 const RELAY='https://relay.example',SECRET='s'.repeat(40),TUNNEL='https://abc.trycloudflare.com';
 const kv=()=>{const m=new Map();return{get:async k=>m.get(k)??null,put:async(k,v)=>{m.set(k,v);}};};
@@ -63,4 +63,42 @@ test('relay and server: the client registration survives a restart with restored
  query.set('client_id','unknown-client');
  assert.ok((await server.call(`/oauth/authorize?${query}`)).status>=400);
  await server.stop();
+});
+
+const BASE_ENV={MIZAN_RELAY_URL:RELAY,MIZAN_RELAY_SECRET:SECRET,MIZAN_ALLOWED_LOGINS:'me',MIZAN_GITHUB_CLIENT_ID:'Iv1testclientid',MIZAN_GITHUB_CLIENT_SECRET:'x',MIZAN_DATA_DIR:fs.mkdtempSync(path.join(os.tmpdir(),'relay-data-'))};
+
+test('serve: MIZAN_POLICY changes the policy, while sign-in, folders and the admin console stay fixed',()=>{
+ const plain=settings(BASE_ENV).policy;
+ assert.equal(plain.profile,'strict');assert.equal(plain.shell.enabled,false);
+ const changed=settings({...BASE_ENV,MIZAN_POLICY:JSON.stringify({profile:'balanced',shell:{enabled:true},roots:['/etc'],oauth:{signup:'open',allowedLogins:['*']},admin:{port:9999}})}).policy;
+ assert.equal(changed.profile,'balanced');
+ assert.equal(changed.shell.enabled,true);
+ assert.equal(changed.roots.length,1);assert.notEqual(changed.roots[0],'/etc');
+ assert.equal(changed.oauth.signup,'off');assert.deepEqual(changed.oauth.allowedLogins,['me']);
+ assert.equal(changed.admin.port,8787);
+ assert.equal(changed.session.isolateWorkspaces,true);
+});
+
+test('serve: a MIZAN_POLICY that is not JSON or breaks the policy stops the run before it starts',()=>{
+ assert.throws(()=>settings({...BASE_ENV,MIZAN_POLICY:'{profile'}),/MIZAN_POLICY must be JSON/);
+ assert.throws(()=>settings({...BASE_ENV,MIZAN_POLICY:'[1]'}),/JSON object/);
+ assert.throws(()=>settings({...BASE_ENV,MIZAN_POLICY:JSON.stringify({profile:'reckless'})}),/profile/);
+ assert.throws(()=>settings({...BASE_ENV,MIZAN_POLICY:JSON.stringify({unknownKey:1})}));
+});
+
+test('serve: the health watch ends the run after three failed checks in a row and not before',async()=>{
+ const answers=[{status:200,ok:true},{status:503,ok:false},{status:200,ok:true},{status:503,ok:false},{status:503,ok:false},{status:503,ok:false}];
+ const seen=[];
+ const fetcher=async url=>{seen.push(url);const a=answers.shift()??answers.at(-1);return new Response(JSON.stringify({ok:a.ok}),{status:a.status});};
+ const result=await watchHealth(RELAY,{fetcher,every:1,limit:3});
+ assert.equal(result,'health');
+ assert.equal(seen.length,6);assert.ok(seen.every(u=>u===`${RELAY}/healthz`));
+});
+
+test('serve: the health watch stops when it is aborted',async()=>{
+ const controller=new AbortController();
+ const fetcher=async()=>new Response('{"ok":true}',{status:200});
+ const pending=watchHealth(RELAY,{fetcher,every:5,signal:controller.signal});
+ setTimeout(()=>controller.abort(),30);
+ assert.equal(await pending,'stopped');
 });

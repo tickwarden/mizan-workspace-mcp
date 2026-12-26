@@ -26,12 +26,11 @@ They are separate programs, not part of the npm package.
 - 2026-12-22 · Claude (Anthropic) · `feat: port hardtools account portal, operator tool and signup modes` · written by AI
 - 2026-12-22 · Claude (Anthropic) · `feat(cli): add mizan config edit` · written by AI
 - 2026-12-23 · Claude (Anthropic) · `fix: audit findings` · written by AI
-- 2026-12-23 · Claude (Anthropic) · `feat: port hardtools device flow and Fly deployment` · written by AI
+- 2026-12-23 · Claude (Anthropic) · `feat: port hardtools device flow` · written by AI
 - 2026-12-23 · Claude (Anthropic) · `feat: port hardtools container shell and policy change review` · written by AI
 - 2026-12-23 · Claude (Anthropic) · `chore(release): 0.5.0` · written by AI
 - 2026-12-23 · Claude (Anthropic) · `feat: port hardtools workspace egress proxy` · written by AI
 - 2026-12-23 · Claude (Anthropic) · `chore(release): 0.6.0` · written by AI
-- Claude (AI): .dockerignore fix for the Fly.io build
 - Claude (Anthropic): `feat: custom domain tools` (written by AI)
 - Claude (Anthropic): domain tools documentation (written by AI)
 - 2026-12-23 · an AI agent on Arena.ai · 0.7.1, 0.8.0, 0.9.0, 0.10.0, 0.10.1 and 0.11.0 · written by AI
