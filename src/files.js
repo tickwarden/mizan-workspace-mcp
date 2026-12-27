@@ -208,8 +208,10 @@ export const fileTools={
    const folder=path.join(a.absolute,folders[i]);sourceCheck(folder);targetCheck(path.join(b.absolute,folders[i]));
    for(const entry of fs.readdirSync(folder,{withFileTypes:true})){
     if(++seen>this.policy.fs.maxEntries)throw new Error('folder_too_large_to_copy');const inside=path.join(folders[i],entry.name),source=path.join(a.absolute,inside),target=path.join(b.absolute,inside);
+    // AI-assisted fix (Claude): links and special files in a folder are left out, not a reason to refuse the copy.
+    if(!entry.isDirectory()&&!entry.isFile())continue;
     sourceCheck(source);targetCheck(target);const st=inspect(source);
-    if(st.isDirectory())folders.push(inside);else if(st.isFile())files.push(inside);else throw new Error('not_a_regular_file');
+    if(st.isDirectory())folders.push(inside);else files.push(inside);
    }
   }
   for(const inside of files)bytes+=inspect(path.join(a.absolute,inside)).size;if(bytes>limit)throw new Error('more_than_64_mb_to_copy');

@@ -72,17 +72,20 @@ export const environmentTools={
    const max=this.policy.tools.maxResultChars,{part,...rest}=slice(file.bytes.toString('utf8'),offset,max,max);return{...facts,...(rest.next_index?{next_offset:rest.next_index,total_chars:rest.total_chars}:{}),text:part};
   }
   if(action==='diff'){
-   const{changed,deleted,added,...facts}=await this.backups.diff(this.policy,backup_id),{shown,rest}=page([...changed.map(x=>({changed:x})),...deleted.map(x=>({deleted:x})),...added.map(x=>({added:x}))],{offset});
+   const{changed,deleted,added,...facts}=await this.backups.diff(this.policy,backup_id,{restoreRoot:this._ownRoot()}),{shown,rest}=page([...changed.map(x=>({changed:x})),...deleted.map(x=>({deleted:x})),...added.map(x=>({added:x}))],{offset});
    return{...facts,changed:changed.length,deleted:deleted.length,added:added.length,files:shown,...rest};
   }
   const selected=root?roots.find(candidate=>path.resolve(candidate)===path.resolve(root)):roots[0];if(!selected)throw new Error('root_must_match_configured_root');
   return this.backups.create(this.policy,selected,{includeDependencies:include_dependencies,exclude,note});
  },
+ /** AI-assisted fix (Claude): an account's workspace changes its folder with each environment, so its backups follow
+  *  the current one. Configured roots (null here) still have to match the backup. */
+ _ownRoot(){return this.workspaceStore?this.policy.roots[0]:null;},
  async _mizan_workspace_restore({backup_id,confirm=false,only_missing=false,paths,exclude,to,keep_newer=false,trash_extra=false,list=false}){
   if(to!==undefined&&trash_extra)throw new Error('choose_one_of: to, trash_extra');
   // The backup determines its root. Destination validation happens in the
   // backup layer, against that same root, rather than against roots[0].
-  const result=await this.backups.restore(this.policy,backup_id,{confirm,onlyMissing:only_missing,paths,exclude,to,keepNewer:keep_newer,trashExtra:trash_extra,list});
+  const result=await this.backups.restore(this.policy,backup_id,{confirm,onlyMissing:only_missing,paths,exclude,to,keepNewer:keep_newer,trashExtra:trash_extra,list,restoreRoot:this._ownRoot()});
   if(!trash_extra||!confirm)return result;
   // Files that the backup does not have go to the trash, as one step of the journal.
   const{extra,extra_paths:names,...rest}=result,left=[];

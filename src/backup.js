@@ -147,10 +147,10 @@ export class WorkspaceBackups {
     return { path: row.path, sha256: row.sha256, bytes, text: isText(bytes) };
   }
   /** What changed in the workspace since a backup. */
-  diff(policy, id) {
+  diff(policy, id, { restoreRoot = null } = {}) {
     this._prepare(policy.roots);
     return serial(this.ownerDir, async () => {
-      const manifest = this._manifest(id), root = this._rootOf(policy, manifest), { missing, changed, unchanged } = await this._plan(policy, root, manifest), added = await this._extra(policy, root, manifest);
+      const manifest = this._manifest(id), root = this._rootOf(policy, manifest, { explicitRoot: restoreRoot }), { missing, changed, unchanged } = await this._plan(policy, root, manifest), added = await this._extra(policy, root, manifest);
       const names = rows => rows.filter(row => this._shown(policy, row)).map(x => x.path).sort();
       return { backup_id: id, created_at: manifest.created_at, unchanged: unchanged.length, changed: names(changed), deleted: names(missing), added: added.sort() };
     });

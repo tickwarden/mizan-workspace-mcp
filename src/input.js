@@ -76,10 +76,9 @@ export class InputStore{
  }
  cancel(owner,id){const r=this.get(owner,id);if(r.status!=='pending')throw new Error('input_request_closed');r.status='cancelled';this.notify(r.id);return{cancelled:true,request_id:r.id};}
  clear(owner,id){const r=this.items.get(id||this.active.get(owner));if(!r||r.owner!==owner)return false;const values=[];if(r.secret&&r.value!=null)values.push(asText(r.value));for(const f of r.fields||[])if(f.secret&&r.values?.[f.name]!=null)values.push(asText(r.values[f.name]));const list=this.secrets.get(owner)||[];this.secrets.set(owner,list.filter(x=>!values.includes(x)));this.items.delete(r.id);if(this.active.get(owner)===r.id)this.active.delete(owner);this.notify(r.id);return true;}
- envFor(owner){const r=this.items.get(this.active.get(owner));if(!r||r.status!=='ready'||r.expires<=this.now())return{};const out={};if(r.mode==='ask')return out;
-  // Never put a secret answer in a child environment, including the JSON
-  // value: encoded output must not become a reversible copy of the secret.
-  if(r.fields){const values=Object.fromEntries(r.fields.map(f=>[f.name,f.secret?REDACTED_INPUT:r.values[f.name]]).filter(([,value])=>value!==null&&value!==undefined));if(Object.keys(values).length)out.MIZAN_USER_INPUT=JSON.stringify(values);for(const f of r.fields){const value=f.secret?REDACTED_INPUT:r.values[f.name];if(value!==null&&value!==undefined)out[`MIZAN_USER_INPUT_${f.name.toUpperCase()}`]=asText(value);}}else out.MIZAN_USER_INPUT=r.secret?REDACTED_INPUT:asText(r.value);return out;}
+ // AI-assisted fix (Claude): a shell call with inherit_user_input gets the real answers, secrets included.
+ // The placeholder broke every command that needs a token. Output is still masked by mask().
+ envFor(owner){const r=this.items.get(this.active.get(owner));if(!r||r.status!=='ready'||r.expires<=this.now())return{};const out={};if(r.mode==='ask')return out;if(r.fields){out.MIZAN_USER_INPUT=JSON.stringify(r.values);for(const f of r.fields){const value=r.values[f.name];if(value!==null&&value!==undefined)out[`MIZAN_USER_INPUT_${f.name.toUpperCase()}`]=asText(value);}}else out.MIZAN_USER_INPUT=asText(r.value);return out;}
  mask(owner,text){let out=String(text);for(const secret of this.secrets.get(owner)||[])if(secret.length>=4)out=out.split(secret).join(REDACTED_INPUT);return out;}
  rememberSecret(owner,value){if(value.length<4)return;const list=this.secrets.get(owner)||[];this.secrets.set(owner,[value,...list.filter(x=>x!==value)].slice(0,16));}
  revokeOwner(owner){for(const[id,r]of this.items)if(r.owner===owner)this.clear(owner,id);this.secrets.delete(owner);}

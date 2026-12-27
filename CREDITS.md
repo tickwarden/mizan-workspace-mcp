@@ -40,3 +40,9 @@ They are separate programs, not part of the npm package.
 Written by Claude (Anthropic): the fixes listed under "Unreleased" in CHANGELOG.md. In the code they are marked "AI-assisted fix (Claude)" or "AI-written (Claude)". The fixed code was not tested, and no person had reviewed it at the time of writing.
 
 - `.github/workflows/serve.yml`, step "Simulate mizan-workspace-mcp.dev": written with AI assistance (Claude).
+
+## Regression fixes after the security changes (AI-written, Claude)
+
+Secret form answers reach shell calls again; a shared audit log is followed across writers and rotation; folders with
+`.git`, `.env` or links can be moved, trashed or copied as before (copy still refuses secrets); backups of an account
+workspace can be compared and restored after switching environments. Not tested: no tests were run or written.

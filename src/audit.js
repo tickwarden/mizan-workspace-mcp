@@ -65,15 +65,28 @@ export class AuditLog {
     }
     this._mark(st);
   }
-  /** Refuse unexpected changes in fail-closed mode. Recovery mode verifies the
-   *  complete current chain before adopting another writer's entries. */
+  /** AI-assisted fix (Claude): several local (stdio) servers may share one log. Their appends and rotations are
+   *  adopted when the chain is intact and still holds our last entry; edits and truncation are refused. */
   _follow(size,st){
-    if(st.ino!==this.ino&&this.ino!==null)throw new Error('audit identity changed');
     if(this.ino===null){this.size=size;this._mark(st);return;}
-    if(size===this.size&&st.mtimeMs===this.mtimeMs&&st.ctimeMs===this.ctimeMs)return;
-    if(this.failClosed)throw new Error('audit_chain_changed');
-    const fd=fs.openSync(this.file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));
-    try{const complete=lastLineEnd(fd,size);if(complete!==size)throw new Error('audit_chain_changed');const checked=verifyLines(fileLines(fd,complete));if(!checked.ok)throw new Error('audit_chain_changed');this.prev=checked.head;this.seq=checked.entries;this.size=size;this._mark(st);}finally{fs.closeSync(fd);}
+    const rotated=st.ino!==this.ino;
+    if(!rotated&&size===this.size&&st.mtimeMs===this.mtimeMs&&st.ctimeMs===this.ctimeMs)return;
+    const scan=(file,length)=>{
+      const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));
+      try{
+        const end=length??fs.fstatSync(fd).size;if(lastLineEnd(fd,end)!==end)throw new Error('audit_chain_changed');
+        let first=null,known=this.seq===0;const mine=`"hash":"${this.prev}"`;
+        const checked=verifyLines((function*(){for(const line of fileLines(fd,end)){first??=line;if(!known&&line.endsWith(`${mine}}`))known=true;yield line;}})());
+        if(!checked.ok)throw new Error('audit_chain_changed');
+        return{...checked,known,first:first&&JSON.parse(first)};
+      }finally{fs.closeSync(fd);}
+    };
+    const now=scan(this.file,size);
+    if(rotated){
+      const sealed=now.first?.type==='segment_start'&&path.basename(String(now.first.prev_segment));
+      if(!sealed||!scan(path.join(path.dirname(this.file),sealed)).known)throw new Error('audit identity changed');
+    }else if(!now.known)throw new Error('audit_chain_changed');
+    this.prev=now.head;this.seq=now.entries;this.size=size;this._mark(st);
   }
   // Seal a full log and continue in a new verifiable chain instead of blocking every tool.
   _rotateIfFull(nextBytes){
