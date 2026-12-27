@@ -9,16 +9,15 @@ import {resolvePublic,domainAllowed} from './net-safe.js';
 
 const MAX_BYTES=1024*1024*1024,IDLE_MS=120_000;
 
-async function egressTarget(policy,authority,resolve){
- const match=/^([a-z0-9.-]{1,253}):(\d{1,5})$/i.exec(String(authority));if(!match)throw new Error('egress_denied');
- const host=match[1].toLowerCase().replace(/\.$/,''),port=Number(match[2]);
- if(net.isIP(host)||!policy.network.ports.includes(port)||!domainAllowed(host,policy.network.allowDomains)||domainAllowed(host,policy.network.denyDomains))throw new Error('egress_denied');
+/** Returns the pinned public address for "host:443", or throws. */
+export async function egressPeer(policy,authority,resolve=resolvePublic){
+ const match=/^([a-z0-9.-]{1,253}):443$/i.exec(String(authority));if(!match)throw new Error('egress_denied');
+ const host=match[1].toLowerCase().replace(/\.$/,'');
+ if(net.isIP(host)||!domainAllowed(host,policy.network.allowDomains)||domainAllowed(host,policy.network.denyDomains))throw new Error('egress_denied');
  const addresses=await resolve(host),own=new Set(Object.values(os.networkInterfaces()).flat().map(x=>x?.address));
  if(addresses.some(x=>own.has(x.address)))throw new Error('egress_denied'); // this server's own public address
- return{address:addresses[0].address,port};
+ return addresses[0].address;
 }
-/** Returns the pinned public address for an allowlisted "host:port", or throws. */
-export async function egressPeer(policy,authority,resolve=resolvePublic){return(await egressTarget(policy,authority,resolve)).address;}
 
 export async function openEgress(policy,{onConnect}={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'mizan-egress-')),socketPath=path.join(dir,'proxy.sock');
@@ -29,9 +28,9 @@ export async function openEgress(policy,{onConnect}={}){
  server.maxConnections=16;server.on('connection',track);
  server.on('connect',async(req,client,head)=>{
   try{
-   const{address,port}=await egressTarget(policy,req.url,resolvePublic);if(closed||client.destroyed)return client.destroy();
+   const address=await egressPeer(policy,req.url);if(closed||client.destroyed)return client.destroy();
    onConnect?.(req.url);
-   const upstream=net.connect({host:address,port});track(upstream);
+   const upstream=net.connect({host:address,port:443});track(upstream);
    client.once('close',()=>upstream.destroy());upstream.once('close',()=>client.destroy());
    upstream.once('connect',()=>{client.write('HTTP/1.1 200 Connection Established\r\n\r\n');if(head.length){charge(head);upstream.write(head);}client.on('data',charge);upstream.on('data',charge);client.pipe(upstream);upstream.pipe(client);});
   }catch{client.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');}

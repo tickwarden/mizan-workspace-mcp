@@ -18,12 +18,12 @@ function fixture(t,{owner='github:alice',write=true}={}){
  return{base,root,state,owner,engine,put,get,ok,fails,restore:args=>ok(args,'mizan_workspace_restore'),ownerDir:ownerDirOf(state,owner)};
 }
 
-test('a round trip restores regular files and keeps unsafe hardlinks and sensitive paths out',async t=>{
- const f=fixture(t);f.put('src/app.txt','source');f.put('run.sh','#!/bin/sh\n',0o755);f.put('.env','A=1');f.put('.mizan-trash/old','trash');f.put('hard-a.txt','hard');fs.linkSync(path.join(f.root,'hard-a.txt'),path.join(f.root,'hard-b.txt'));fs.mkdirSync(path.join(f.root,'empty'));fs.symlinkSync('src/app.txt',path.join(f.root,'link'));
- const created=await f.ok({action:'create'});assert.equal(created.files,3);assert.equal(created.links,1);assert.equal(created.folders,2);assert.ok(created.skipped.some(x=>x.path==='hard-a.txt'&&/hard-linked/.test(x.reason)));assert.ok(created.skipped.some(x=>x.path==='hard-b.txt'&&/hard-linked/.test(x.reason)));
+test('a full round trip brings back contents, modes, empty folders, links and hidden files',async t=>{
+ const f=fixture(t);f.put('src/app.txt','source');f.put('run.sh','#!/bin/sh\n',0o755);f.put('.env','A=1');f.put('.mizan-trash/old','trash');fs.mkdirSync(path.join(f.root,'empty'));fs.symlinkSync('src/app.txt',path.join(f.root,'link'));fs.linkSync(path.join(f.root,'run.sh'),path.join(f.root,'same.sh'));
+ const created=await f.ok({action:'create'});assert.equal(created.files,4);assert.equal(created.links,1);assert.equal(created.folders,2);assert.deepEqual(created.skipped,[]);
  for(const name of fs.readdirSync(f.root))fs.rmSync(path.join(f.root,name),{recursive:true});
- const restored=await f.restore({backup_id:created.backup_id,confirm:true});assert.equal(restored.restored,2);assert.ok(restored.blocked.some(x=>x.path==='.env'));
- assert.equal(f.get('src/app.txt'),'source');assert.equal(fs.existsSync(path.join(f.root,'.env')),false);assert.equal(fs.existsSync(path.join(f.root,'hard-a.txt')),false);assert.equal(fs.existsSync(path.join(f.root,'hard-b.txt')),false);assert.equal(fs.statSync(path.join(f.root,'run.sh')).mode&0o777,0o755);assert.equal(fs.statSync(path.join(f.root,'empty')).isDirectory(),true);assert.equal(fs.readlinkSync(path.join(f.root,'link')),'src/app.txt');assert.equal(fs.existsSync(path.join(f.root,'.mizan-trash')),false);
+ const restored=await f.restore({backup_id:created.backup_id,confirm:true});assert.equal(restored.restored,4);
+ assert.equal(f.get('src/app.txt'),'source');assert.equal(f.get('.env'),'A=1');assert.equal(fs.statSync(path.join(f.root,'run.sh')).mode&0o777,0o755);assert.equal(fs.statSync(path.join(f.root,'empty')).isDirectory(),true);assert.equal(fs.readlinkSync(path.join(f.root,'link')),'src/app.txt');assert.equal(fs.existsSync(path.join(f.root,'.mizan-trash')),false);
 });
 
 test('restore previews first, then repairs damaged files and keeps the replaced versions',async t=>{

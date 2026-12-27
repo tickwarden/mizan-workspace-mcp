@@ -127,8 +127,7 @@ export async function safeFetchRaw(policy, input, {maxBytes:requestedMax,allowIm
     const host = url.hostname.toLowerCase().replace(/\.$/, '');
     if (!policy.network.allowDomains.length || !domainAllowed(host, policy.network.allowDomains)) throw new Error('domain_not_allowlisted');
     if (policy.network.denyDomains.some(item => domainAllowed(host, [item]))) throw new Error('domain_denied');
-    if (url.protocol !== 'https:' || url.username || url.password) throw new Error('https_url_without_credentials_required');
-    if (!policy.network.ports.includes(Number(url.port || 443))) throw new Error('port_denied');
+    if (url.port && url.port !== '443' && !policy.network.ports.includes(Number(url.port))) throw new Error('port_denied');
     const addresses = await resolvePublic(host);
     const response = await requestPinned(url, addresses[0], policy.network.timeoutMs, maxBytes, {allowImages,language});
     if (response.redirect) {

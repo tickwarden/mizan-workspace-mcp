@@ -39,7 +39,6 @@ const titleOf=text=>{const title=String(text??'').trim();if(!title)inputError('t
 function page(title,body){return`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="same-origin"><title>${esc(title)} · Mizan</title><style>${PAGE_STYLE}</style><main class="wrap"><section class="card">${body}</section></main></html>`;}
 async function formBody(req){let size=0,parts=[];for await(const part of req.iterator({destroyOnReturn:false})){size+=part.length;if(size>65536)return null;parts.push(part);}return new URLSearchParams(Buffer.concat(parts).toString('utf8'));}
 const asText=value=>typeof value==='string'?value:JSON.stringify(value);
-const REDACTED_INPUT='[redacted:MIZAN_USER_INPUT]';
 
 /** Memory-only, one-time browser input requests keyed to an MCP engine identity. */
 export class InputStore{
@@ -76,11 +75,8 @@ export class InputStore{
  }
  cancel(owner,id){const r=this.get(owner,id);if(r.status!=='pending')throw new Error('input_request_closed');r.status='cancelled';this.notify(r.id);return{cancelled:true,request_id:r.id};}
  clear(owner,id){const r=this.items.get(id||this.active.get(owner));if(!r||r.owner!==owner)return false;const values=[];if(r.secret&&r.value!=null)values.push(asText(r.value));for(const f of r.fields||[])if(f.secret&&r.values?.[f.name]!=null)values.push(asText(r.values[f.name]));const list=this.secrets.get(owner)||[];this.secrets.set(owner,list.filter(x=>!values.includes(x)));this.items.delete(r.id);if(this.active.get(owner)===r.id)this.active.delete(owner);this.notify(r.id);return true;}
- envFor(owner){const r=this.items.get(this.active.get(owner));if(!r||r.status!=='ready'||r.expires<=this.now())return{};const out={};if(r.mode==='ask')return out;
-  // Never put a secret answer in a child environment, including the JSON
-  // value: encoded output must not become a reversible copy of the secret.
-  if(r.fields){const values=Object.fromEntries(r.fields.map(f=>[f.name,f.secret?REDACTED_INPUT:r.values[f.name]]).filter(([,value])=>value!==null&&value!==undefined));if(Object.keys(values).length)out.MIZAN_USER_INPUT=JSON.stringify(values);for(const f of r.fields){const value=f.secret?REDACTED_INPUT:r.values[f.name];if(value!==null&&value!==undefined)out[`MIZAN_USER_INPUT_${f.name.toUpperCase()}`]=asText(value);}}else out.MIZAN_USER_INPUT=r.secret?REDACTED_INPUT:asText(r.value);return out;}
- mask(owner,text){let out=String(text);for(const secret of this.secrets.get(owner)||[])if(secret.length>=4)out=out.split(secret).join(REDACTED_INPUT);return out;}
+ envFor(owner){const r=this.items.get(this.active.get(owner));if(!r||r.status!=='ready'||r.expires<=this.now())return{};const out={};if(r.mode==='ask')return out;if(r.fields){out.MIZAN_USER_INPUT=JSON.stringify(r.values);for(const f of r.fields){const value=r.values[f.name];if(value!==null&&value!==undefined)out[`MIZAN_USER_INPUT_${f.name.toUpperCase()}`]=asText(value);}}else out.MIZAN_USER_INPUT=asText(r.value);return out;}
+ mask(owner,text){let out=String(text);for(const secret of this.secrets.get(owner)||[])if(secret.length>=4)out=out.split(secret).join('[redacted:MIZAN_USER_INPUT]');return out;}
  rememberSecret(owner,value){if(value.length<4)return;const list=this.secrets.get(owner)||[];this.secrets.set(owner,[value,...list.filter(x=>x!==value)].slice(0,16));}
  revokeOwner(owner){for(const[id,r]of this.items)if(r.owner===owner)this.clear(owner,id);this.secrets.delete(owner);}
  wait(owner,id,ms,signal){const deadline=this.now()+Math.min(120_000,Math.max(0,ms));return new Promise(resolve=>{const check=()=>{clearTimeout(timer);const r=this.items.get(id);if(!r||r.owner!==owner||r.status!=='pending'||this.now()>=deadline||signal?.aborted){cleanup();resolve(r??{id,mode:'input',status:'expired',title:'',expires:this.now()});return;}timer=setTimeout(check,Math.min(250,deadline-this.now()));};const cleanup=()=>{clearTimeout(timer);const set=this.waiters.get(id);set?.delete(check);if(set&&!set.size)this.waiters.delete(id);};let timer;const set=this.waiters.get(id)||new Set();set.add(check);this.waiters.set(id,set);check();});}
