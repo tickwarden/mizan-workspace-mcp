@@ -73,11 +73,14 @@ export class ToolEngine {
  _count(name,started,error){const{usage}=this;usage.calls++;if(error)usage.errors++;usage.tools.set(name,(usage.tools.get(name)??0)+1);usage.recent.push({tool:name,at:new Date(started).toISOString(),ms:Date.now()-started,...(error?{error:error.slice(0,100)}:{})});if(usage.recent.length>KEPT_CALLS)usage.recent.shift();}
  async call(name,args={},context={}){
   const t0=Date.now(),session=context.session??this.session,guardSession=context.guardSession??this._guardKey(session),definition=toolDefinitions().find(tool=>tool.name===name);let stage='preflight';
+  // Verification must remain readable when the audit chain has been damaged.
+  // Fail-closed still blocks appends; only this inspection may ignore that error.
+  const auditWrite=event=>{try{this.audit?.write(event);}catch(e){if(name!=='mizan_audit_export'||args.action!=='verify'||!String(e.message).startsWith('audit_write_failed:'))throw e;}};
   try{
    const f=definition&&this[`_${name}`];if(typeof f!=='function')throw new Error('unknown_tool');
-   this._preflight(name,args,definition);this._checkTaint(name,args,session,guardSession);this._spendBudget(name);this.audit?.write({type:'tool_call',tool:name,session});stage='handler';
+   this._preflight(name,args,definition);this._checkTaint(name,args,session,guardSession);this._spendBudget(name);auditWrite({type:'tool_call',tool:name,session});stage='handler';
    const value=await f.call(this,args),result=this._bounded(value&&Array.isArray(value.content)?value:out(typeof value==='string'?value:JSON.stringify(value)));
-   this.audit?.write({type:'tool_result',tool:name,ok:true,duration_ms:Date.now()-t0});this._markTaint(name,result,session,guardSession);this._count(name,t0);
+   auditWrite({type:'tool_result',tool:name,ok:true,duration_ms:Date.now()-t0});this._markTaint(name,result,session,guardSession);this._count(name,t0);
    setImmediate(()=>{try{const{hits,bytes}=scanResult(result);if(hits.length)this.audit?.write({type:'injection_suspect',tool:name,hits,bytes});}catch{}});return result;
   }catch(e){
    const message=String(e.message).replace(/\/proc\/self\/fd\/\d+\//g,''),code=message.slice(0,100);if(definition)this._count(name,t0,message);

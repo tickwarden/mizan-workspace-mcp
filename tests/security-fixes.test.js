@@ -253,6 +253,21 @@ test('F-10: audit appends fail closed and recovery is explicit', t => {
   assert.equal(recovered.seq, 1);
 });
 
+test('F-10: audit verification remains readable after an external append', async t => {
+  const base = temporary(t), root = path.join(base, 'root'), file = path.join(base, 'audit.jsonl');
+  mkdir(root); useState(t, path.join(base, 'state'));
+  const log = new AuditLog(file, { failClosed: true });
+  const engine = track(t, new ToolEngine(validatePolicy({ profile: 'balanced', roots: [root] }), log, { owner: 'local:audit', session: 'audit' }));
+  const initial = await engine.call('mizan_audit_export', { action: 'verify' });
+  assert.notEqual(initial.isError, true, initial.content[0].text);
+  assert.equal(JSON.parse(initial.content[0].text).ok, true);
+  fs.appendFileSync(file, '{"seq":');
+  const damaged = await engine.call('mizan_audit_export', { action: 'verify' });
+  assert.notEqual(damaged.isError, true, damaged.content[0].text);
+  assert.equal(JSON.parse(damaged.content[0].text).ok, false);
+  assert.throws(() => log.write({ type: 'after-damage' }), /audit_write_failed/);
+});
+
 test('F-11: effective URL and egress ports use the same allowlist', async t => {
   const root = temporary(t);
   const policy = validatePolicy({ profile: 'balanced', roots: [root], network: { enabled: true, allowDomains: ['*'], ports: [8443] } });
