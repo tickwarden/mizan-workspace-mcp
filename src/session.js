@@ -42,7 +42,7 @@ export const sessionTools={
   for(const root of this.policy.roots)try{fs.accessSync(root,this.policy.fs.allowWrite?fs.constants.W_OK:fs.constants.R_OK);}catch{problems.push(`no access to ${root}`);}
   if(this.policy.shell.enabled&&isolationOf(this.policy)==='unavailable')problems.push('mizan_shell is off: no sandbox was found');
   if(this.audit?.file)try{if(!fs.lstatSync(this.audit.file).isFile())throw new Error();}catch{problems.push('the log file cannot be read');}
-  const locked=this.policy.guard.mode==='off'?null:this.taints.get(this.session)??null;return{ok:!problems.length,...(problems.length?{problems}:{}),locked_after_untrusted_content:locked};
+  const locked=this.policy.guard.mode==='off'?null:this.taints.get(this._guardKey(this.session))??null;return{ok:!problems.length,...(problems.length?{problems}:{}),locked_after_untrusted_content:locked};
  },
  _status_versions(){return{mizan:VERSION,node:process.versions.node,platform:`${process.platform} ${process.arch}`};},
 
@@ -118,22 +118,27 @@ export const sessionTools={
  },
 
  _mizan_schedule({action,id,delay_seconds,tool,arguments:args={},every_seconds,times,until,save_to,note,wait_seconds=0}){
-  const view=({timer,ends,...item})=>item,find=()=>{const item=this.schedules.get(id);if(!item)throw new Error('schedule_not_found');return item;};
-  if(action==='list')return[...this.schedules.values()].map(({result,...item})=>view(item));
+  const view=({timer,ends,session,guardSession,...item})=>item,owns=item=>item.session===this.session,find=()=>{const item=this.schedules.get(id);if(!item||!owns(item))throw new Error('schedule_not_found');return item;};
+  if(action==='list')return[...this.schedules.values()].filter(owns).map(({result,...item})=>view(item));
   if(action==='get')return this._waitForSchedule(find(),wait_seconds).then(view);
   if(action==='cancel'){const item=find();if(item.status!=='pending'&&!(item.status==='running'&&item.every_seconds))throw new Error(`schedule_not_pending: it is ${item.status}`);clearTimeout(item.timer);item.status='cancelled';item.completed_at=new Date().toISOString();return{id,status:item.status};}
   if(action==='run'){const item=find();if(item.status!=='pending')throw new Error(`schedule_not_pending: it is ${item.status}`);clearTimeout(item.timer);return this._runSchedule(item).then(()=>view(item));}
   if(action!=='create')throw new Error('unknown_schedule_action');
   const definition=this.definitions().find(t=>t.name===tool);if(!READ_ONLY.has(tool)||!definition)throw new Error('schedule_allows_read_only_tools_only');validateToolArguments(definition,args);
   if(delay_seconds===undefined&&every_seconds===undefined)throw new Error('delay_out_of_range: delay_seconds or every_seconds is required');if((times!==undefined||until!==undefined)&&every_seconds===undefined)throw new Error('every_seconds_required');if(save_to!==undefined){this._require('mizan_write');resolveSafe(this.policy,save_to,{write:true,allowMissing:true});}
-  if([...this.schedules.values()].filter(x=>x.status==='pending').length>=10)throw new Error('schedule_limit');for(const[old,row]of this.schedules)if(this.schedules.size>=50&&!['pending','running'].includes(row.status))this.schedules.delete(old);
-  const now=Date.now(),wait=(delay_seconds??every_seconds)*1000,item={id:crypto.randomBytes(16).toString('hex'),tool,arguments:args,...(note?{note:cut(note,200)}:{}),...(every_seconds?{every_seconds,times:times??100}:{}),...(until===undefined?{}:{until}),...(save_to===undefined?{}:{save_to}),runs:0,created_at:new Date(now).toISOString(),due_at:new Date(now+wait).toISOString(),status:'pending',result:null,ends:now+HOUR};
+  if([...this.schedules.values()].filter(x=>x.status==='pending'&&owns(x)).length>=10)throw new Error('schedule_limit');for(const[old,row]of this.schedules)if(this.schedules.size>=50&&!['pending','running'].includes(row.status))this.schedules.delete(old);
+  const now=Date.now(),wait=(delay_seconds??every_seconds)*1000,item={id:crypto.randomBytes(16).toString('hex'),tool,arguments:args,session:this.session,guardSession:this._guardKey(this.session),...(note?{note:cut(note,200)}:{}),...(every_seconds?{every_seconds,times:times??100}:{}),...(until===undefined?{}:{until}),...(save_to===undefined?{}:{save_to}),runs:0,created_at:new Date(now).toISOString(),due_at:new Date(now+wait).toISOString(),status:'pending',result:null,ends:now+HOUR};
   this.schedules.set(item.id,item);this._arm(item,wait);return{id:item.id,due_at:item.due_at,status:item.status};
  },
- _arm(item,ms){item.due_at=new Date(Date.now()+ms).toISOString();item.timer=setTimeout(()=>{this._runSchedule(item);},ms);item.timer.unref?.();},
+ _arm(item,ms){item.due_at=new Date(Date.now()+ms).toISOString();item.timer=setTimeout(()=>{this._runSchedule(item).catch(()=>{});},ms);item.timer.unref?.();},
  async _runSchedule(item){
-  item.status='running';let failed=false;
-  try{const result=await this.call(item.tool,item.arguments),text=result.content?.filter(x=>x.type==='text').map(x=>x.text).join('\n')??'';failed=Boolean(result.isError);item.result=text.slice(0,5000);if(!failed&&item.until!==undefined&&text.includes(item.until))item.found=true;if(!failed&&item.save_to!==undefined)try{this._saveTo(item.save_to,text);}catch(e){item.save_error=e.message;}}
+  const context={session:item.session,guardSession:item.guardSession};item.status='running';let failed=false;
+  try{
+   // Recheck at execution time: a schedule created before untrusted content
+   // must not use its old authorization to write save_to later.
+   this._checkTaint(item.tool,item.arguments,context.session,context.guardSession);if(item.save_to!==undefined)this._checkTaint('mizan_write',{path:item.save_to},context.session,context.guardSession);
+   const result=await this.call(item.tool,item.arguments,context),text=result.content?.filter(x=>x.type==='text').map(x=>x.text).join('\n')??'';failed=Boolean(result.isError);item.result=text.slice(0,5000);if(!failed&&item.until!==undefined&&text.includes(item.until))item.found=true;if(!failed&&item.save_to!==undefined)try{this._saveTo(item.save_to,text,context);}catch(e){item.save_error=e.message;}
+  }
   catch(e){failed=true;item.result=String(e.message);}
   item.runs++;item.completed_at=new Date().toISOString();if(item.status==='cancelled')return;
   const next=item.every_seconds*1000;

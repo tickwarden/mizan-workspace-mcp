@@ -1,7 +1,7 @@
 // Small helpers that several tools share.
 import path from 'node:path';
 import {compileGlob} from './glob.js';
-import {isDeniedPath,isSensitivePath} from './paths.js';
+import {isDeniedPath,isSensitivePath,isTrashPath} from './paths.js';
 
 export function utf8(buffer){const s=buffer.toString('utf8');if(!Buffer.from(s,'utf8').equals(buffer)||s.includes('\0'))throw new Error('binary_or_invalid_utf8');return s;}
 export const isText=buffer=>{try{utf8(buffer);return true;}catch{return false;}};
@@ -21,7 +21,7 @@ export function nameFilter(patterns){
  return relative=>rules.some(({plain,matches})=>{const parts=relative.split('/');return parts.some((part,i)=>matches(parts.slice(0,i+1).join('/'))||plain&&matches(part));});
 }
 /** Files that no tool shows. */
-export const hidden=(policy,relative)=>relative.split('/').includes('.mizan-trash')||isSensitivePath(relative)||isDeniedPath(policy,relative,false);
+export const hidden=(policy,relative)=>isTrashPath(relative)||isSensitivePath(relative)||isDeniedPath(policy,relative,false);
 /** "a (1).txt" and so on, until the name is free. */
 export function freeName(file,taken){
  const{dir,name,ext}=path.parse(file);for(let i=1;i<1000;i++){const next=path.join(dir,`${name} (${i})${ext}`);if(!taken(next))return next;}
