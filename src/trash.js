@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import {assertDestination,assertMovable,atomicWrite,pinned,readRegular,relativeFor,resolveSafe,sha256,stateDirectory} from './paths.js';
 import {relocate} from './files.js';
 import {page} from './excerpt.js';
-import {cut,hidden,isText,nameFilter,onlyOne,since as timeOf,stamp} from './util.js';
+import {cut,hidden,isText,nameFilter,onlyOne,since as timeOf} from './util.js';
 
 const MAX_STEPS=50,MAX_JOURNAL_BYTES=8*1024*1024,DAY=86_400_000;
 const gone=file=>!fs.lstatSync(file,{throwIfNoEntry:false});

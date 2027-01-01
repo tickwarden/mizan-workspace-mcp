@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {atomicWrite,stateDirectory} from './paths.js';
+import {stateDirectory} from './paths.js';
 const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
 const RETIRED_REFRESH_LIMIT=128;
 function historyOf(grant){

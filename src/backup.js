@@ -147,10 +147,10 @@ export class WorkspaceBackups {
     return { path: row.path, sha256: row.sha256, bytes, text: isText(bytes) };
   }
   /** What changed in the workspace since a backup. */
-  diff(policy, id) {
+  diff(policy, id, { restoreRoot = null } = {}) {
     this._prepare(policy.roots);
     return serial(this.ownerDir, async () => {
-      const manifest = this._manifest(id), root = this._rootOf(policy, manifest), { missing, changed, unchanged } = await this._plan(policy, root, manifest), added = await this._extra(policy, root, manifest);
+      const manifest = this._manifest(id), root = this._rootOf(policy, manifest, { explicitRoot: restoreRoot }), { missing, changed, unchanged } = await this._plan(policy, root, manifest), added = await this._extra(policy, root, manifest);
       const names = rows => rows.filter(row => this._shown(policy, row)).map(x => x.path).sort();
       return { backup_id: id, created_at: manifest.created_at, unchanged: unchanged.length, changed: names(changed), deleted: names(missing), added: added.sort() };
     });
@@ -323,9 +323,15 @@ export class WorkspaceBackups {
       return { type: st.isSymbolicLink() ? 'link' : st.isDirectory() ? 'dir' : st.isFile() ? 'file' : 'other', size: st.size, mode: st.mode & 0o777 };
     }
   }
-  _restorePathError(policy, root, relative, write) {
+  // AI-assisted fix (Claude): a backup of this workspace brings back its own hidden files (.env, .git) as documented.
+  // Deny rules, the trash, links on the way and the client/Mizan config files stay off limits.
+  _restorePathError(policy, root, relative, write, { link = false } = {}) {
     try {
-      const checked = resolveSafe(policy, path.join(root, relative), { write, allowMissing: true });
+      if (isTrashPath(relative) || (write && /(^|\/)\.mizan(\/|$)|(^|\/)\.mcp\.json$/i.test(relative))) return new Error('protected_path');
+      // A link is judged by its folder: the link itself may already be there.
+      const target = path.join(root, link ? path.dirname(relative) : relative);
+      const checked = resolveSafe(policy, target, { write, allowMissing: true, allowRoot: link, allowSensitive: true, allowLocked: true });
+      if (link && isDeniedPath(policy, relative, write)) return new Error(write ? 'denied_write_path' : 'denied_read_path');
       return checked.root === root ? null : new Error('restore_destination_root_mismatch');
     } catch (error) { return error; }
   }
@@ -351,10 +357,8 @@ export class WorkspaceBackups {
     }
   }
   async _place(source, root, row, overwrite, policy) {
-    if (policy) {
-      const checked = resolveSafe(policy, path.join(root, row.path), { write: true, allowMissing: true });
-      if (checked.root !== root) throw new Error('restore_destination_root_mismatch');
-    }
+    const refused = this._restorePathError(policy, root, row.path, true);
+    if (refused) throw refused;
     this._ensureDir(root, path.posix.dirname(row.path) === '.' ? '' : path.posix.dirname(row.path));
     const target = path.join(root, row.path), dir = await fsp.open(path.dirname(target), fs.constants.O_RDONLY | (fs.constants.O_DIRECTORY ?? 0));
     const base = process.platform === 'linux' ? `/proc/self/fd/${dir.fd}` : path.dirname(target), temp = path.join(base, `.mizan-${crypto.randomBytes(8).toString('hex')}.tmp`);
@@ -386,12 +390,12 @@ export class WorkspaceBackups {
       const blocked = [], policyViolation = error => /^(?:sensitive_path|protected_path|denied_|outside_roots|root_operation_refused|restore_destination_root_mismatch)/.test(error?.message || '');
       // A signed backup is data, not permission to write a path that the
       // current policy forbids. Check both its source and its destination.
-      const keep = entries => entries.flatMap(({ source, row }) => {
-        const sourceError = this._restorePathError(policy, root, source.path, false), destinationError = this._restorePathError(policy, root, row.path, true), error = destinationError || sourceError;
+      const keep = (entries, options) => entries.flatMap(({ source, row }) => {
+        const sourceError = this._restorePathError(policy, root, source.path, false, options), destinationError = this._restorePathError(policy, root, row.path, true, options), error = destinationError || sourceError;
         if (error) { blocked.push({ path: row.path, reason: error.message, ...(policyViolation(error) ? { policy: true } : {}) }); return []; }
         return [{ source, row }];
       });
-      const fileEntries = keep(rawFiles), dirEntries = keep(rawDirs), linkEntries = keep(rawLinks);
+      const fileEntries = keep(rawFiles), dirEntries = keep(rawDirs), linkEntries = keep(rawLinks, { link: true });
       const manifest = { ...whole, files: fileEntries.map(x => x.row), dirs: dirEntries.map(x => x.row), links: linkEntries.map(x => x.row) };
       const { missing, changed, unchanged, blocked: plannedBlocked } = await this._plan(policy, root, manifest);
       blocked.push(...plannedBlocked);
@@ -412,7 +416,7 @@ export class WorkspaceBackups {
       });
       for (const { row, mode } of unchanged) if (row.mode !== undefined && row.mode !== mode && this._inspect(root, row.path).type === 'file') fs.chmodSync(path.join(root, row.path), row.mode);
       for (const row of manifest.links) {
-        const error = this._restorePathError(policy, root, row.path, true);
+        const error = this._restorePathError(policy, root, row.path, true, { link: true });
         if (error || this._inspect(root, row.path).type !== 'missing') { if (error) blocked.push({ path: row.path, reason: error.message, ...(policyViolation(error) ? { policy: true } : {}) }); continue; }
         try { this._ensureDir(root, path.posix.dirname(row.path) === '.' ? '' : path.posix.dirname(row.path)); fs.symlinkSync(row.target, path.join(root, row.path)); }
         catch (error) { blocked.push({ path: row.path, reason: error.message }); }

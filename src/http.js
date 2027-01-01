@@ -6,7 +6,6 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {promisify} from 'node:util';
 import {scrypt as scryptCb,timingSafeEqual} from 'node:crypto';
-import {fileURLToPath} from 'node:url';
 import {checkPolicyFile,validatePolicy,lintPolicy} from './policy.js';
 import {AuditLog} from './audit.js';
 import {ToolEngine} from './tools.js';

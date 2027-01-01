@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {assertDestination,assertMovable,atomicWrite,isSensitivePath,looksLikeCredential,pinned,readRegular,relativeFor,resolveSafe,sha256,within} from './paths.js';
+import {assertDestination,assertMovable,atomicWrite,looksLikeCredential,pinned,readRegular,relativeFor,resolveSafe,sha256,within} from './paths.js';
 import {compileGlob} from './glob.js';
 import {RegexSearch} from './regex-search.js';
 import {walkWorkspace} from './gitignore.js';
@@ -75,7 +75,7 @@ export const fileTools={
  _store(note,r,data,old,mode){atomicWrite(r.absolute,data,{overwrite:old!==null,root:r.root,mode});note({kind:'write',path:r.absolute,old,created:old===null,afterHash:sha256(data)});},
  /** Files that other tools write on the side follow the rules of mizan_write. */
  _saveTo(input,data,context={}){
-  this._require('mizan_write');const session=context.session??this.session,guardSession=context.guardSession??this._guardKey(session);this._checkTaint('mizan_write',{path:input},session,guardSession);
+  this._require('mizan_write');const session=context.session??this.session,guardSession=context.guardSession??this.guardSession;this._checkTaint('mizan_write',{path:input},session,guardSession);
   const r=resolveSafe(this.policy,input,{write:true,allowMissing:true}),bytes=Buffer.from(data);this._checkContent(bytes);needFolder(r.absolute);
   this._step('mizan_write',note=>this._store(note,r,bytes,this._content(r)));return{path:r.relative,bytes:bytes.length};
  },
@@ -208,8 +208,10 @@ export const fileTools={
    const folder=path.join(a.absolute,folders[i]);sourceCheck(folder);targetCheck(path.join(b.absolute,folders[i]));
    for(const entry of fs.readdirSync(folder,{withFileTypes:true})){
     if(++seen>this.policy.fs.maxEntries)throw new Error('folder_too_large_to_copy');const inside=path.join(folders[i],entry.name),source=path.join(a.absolute,inside),target=path.join(b.absolute,inside);
+    // AI-assisted fix (Claude): links and special files in a folder are left out, not a reason to refuse the copy.
+    if(!entry.isDirectory()&&!entry.isFile())continue;
     sourceCheck(source);targetCheck(target);const st=inspect(source);
-    if(st.isDirectory())folders.push(inside);else if(st.isFile())files.push(inside);else throw new Error('not_a_regular_file');
+    if(st.isDirectory())folders.push(inside);else files.push(inside);
    }
   }
   for(const inside of files)bytes+=inspect(path.join(a.absolute,inside)).size;if(bytes>limit)throw new Error('more_than_64_mb_to_copy');
@@ -246,7 +248,7 @@ export const fileTools={
  async _mizan_search({pattern,path:input='.',fixed=true,case_sensitive=false,max_results=50,respect_gitignore=true,glob,exclude,context=0,files_only=false,count=false,whole_word=false}){
   if(!pattern||pattern.length>2000)throw new Error('invalid_pattern');onlyOne({files_only,count},'files_only','count');
   const r=resolveSafe(this.policy,input,{allowRoot:true}),fold=text=>case_sensitive?text:text.toLowerCase(),needle=fold(pattern),wanted=glob===undefined?()=>true:nameFilter([glob]),left=nameFilter(exclude);
-  const budget=Date.now()+5000,limit=Math.min(max_results,500),scan=this._walk(r,respect_gitignore),found=[],short=files_only||count;let visited=0,total=0;
+  const budget=Date.now()+5000,limit=Math.min(max_results,500),scan=this._walk(r,respect_gitignore),found=[];let visited=0,total=0;
   const regex=fixed&&!whole_word?null:new RegexSearch(whole_word?wholeWord(fixed?escapeRegex(pattern):pattern):pattern,case_sensitive?'':'i');
   try{for(const file of scan.items){
    if(found.length>=limit||Date.now()>budget)break;if(scan.folders.has(file))continue;const rel=relativeFor(r.root,file);if(!wanted(rel)||left(rel))continue;if(++visited%50===0)await new Promise(setImmediate);

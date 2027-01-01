@@ -42,7 +42,7 @@ export const sessionTools={
   for(const root of this.policy.roots)try{fs.accessSync(root,this.policy.fs.allowWrite?fs.constants.W_OK:fs.constants.R_OK);}catch{problems.push(`no access to ${root}`);}
   if(this.policy.shell.enabled&&isolationOf(this.policy)==='unavailable')problems.push('mizan_shell is off: no sandbox was found');
   if(this.audit?.file)try{if(!fs.lstatSync(this.audit.file).isFile())throw new Error();}catch{problems.push('the log file cannot be read');}
-  const locked=this.policy.guard.mode==='off'?null:this.taints.get(this._guardKey(this.session))??null;return{ok:!problems.length,...(problems.length?{problems}:{}),locked_after_untrusted_content:locked};
+  const locked=this.policy.guard.mode==='off'?null:this._taintOf(this.session)??null;return{ok:!problems.length,...(problems.length?{problems}:{}),locked_after_untrusted_content:locked};
  },
  _status_versions(){return{mizan:VERSION,node:process.versions.node,platform:`${process.platform} ${process.arch}`};},
 
@@ -127,7 +127,7 @@ export const sessionTools={
   const definition=this.definitions().find(t=>t.name===tool);if(!READ_ONLY.has(tool)||!definition)throw new Error('schedule_allows_read_only_tools_only');validateToolArguments(definition,args);
   if(delay_seconds===undefined&&every_seconds===undefined)throw new Error('delay_out_of_range: delay_seconds or every_seconds is required');if((times!==undefined||until!==undefined)&&every_seconds===undefined)throw new Error('every_seconds_required');if(save_to!==undefined){this._require('mizan_write');resolveSafe(this.policy,save_to,{write:true,allowMissing:true});}
   if([...this.schedules.values()].filter(x=>x.status==='pending'&&owns(x)).length>=10)throw new Error('schedule_limit');for(const[old,row]of this.schedules)if(this.schedules.size>=50&&!['pending','running'].includes(row.status))this.schedules.delete(old);
-  const now=Date.now(),wait=(delay_seconds??every_seconds)*1000,item={id:crypto.randomBytes(16).toString('hex'),tool,arguments:args,session:this.session,guardSession:this._guardKey(this.session),...(note?{note:cut(note,200)}:{}),...(every_seconds?{every_seconds,times:times??100}:{}),...(until===undefined?{}:{until}),...(save_to===undefined?{}:{save_to}),runs:0,created_at:new Date(now).toISOString(),due_at:new Date(now+wait).toISOString(),status:'pending',result:null,ends:now+HOUR};
+  const now=Date.now(),wait=(delay_seconds??every_seconds)*1000,item={id:crypto.randomBytes(16).toString('hex'),tool,arguments:args,session:this.session,guardSession:this.guardSession,...(note?{note:cut(note,200)}:{}),...(every_seconds?{every_seconds,times:times??100}:{}),...(until===undefined?{}:{until}),...(save_to===undefined?{}:{save_to}),runs:0,created_at:new Date(now).toISOString(),due_at:new Date(now+wait).toISOString(),status:'pending',result:null,ends:now+HOUR};
   this.schedules.set(item.id,item);this._arm(item,wait);return{id:item.id,due_at:item.due_at,status:item.status};
  },
  _arm(item,ms){item.due_at=new Date(Date.now()+ms).toISOString();item.timer=setTimeout(()=>{this._runSchedule(item).catch(()=>{});},ms);item.timer.unref?.();},

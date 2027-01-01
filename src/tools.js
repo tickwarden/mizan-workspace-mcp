@@ -23,9 +23,10 @@ function persistentWrite(name,args={}){
  if(WRITE_TOOLS.has(name))return true;
  if(name==='mizan_workspace')return!['list','current','environments','compare','stats','recent',undefined].includes(args.action);
  if(name==='mizan_new_environment')return!args.dry_run;
- if(name==='mizan_memory')return!['list','search'].includes(args.action);
- if(name==='mizan_stop')return!args.dry_run;
- if(name==='mizan_share')return(args.action??'create')!=='list';
+ // Stopping, revoking links and reading notes stay possible (AI-assisted fix, Claude).
+ if(name==='mizan_memory')return!(['list','search'].includes(args.action)||(args.action==='export'&&args.path===undefined));
+ if(name==='mizan_stop')return!args.dry_run&&Boolean(args.reset_environment||args.backup||args.note!==undefined);
+ if(name==='mizan_share')return!['list','revoke','revoke_all'].includes(args.action??'create');
  if(name==='mizan_workspace_backup')return!['list','verify','files','read','diff'].includes(args.action??'create');
  return false;
 }
@@ -59,9 +60,11 @@ export class ToolEngine {
  _require(name){const reason=this._unavailable(name);if(reason)throw new Error(reason==='tool_disabled'?`tool_disabled: ${name}`:reason);}
  definitions(){return toolDefinitions().filter(tool=>!this._unavailable(tool.name));}
  _preflight(name,args,definition){const reason=this._unavailable(name);if(reason)throw new Error(reason);validateToolArguments(definition,args);if(!this.policy.fs.allowWrite&&persistentWrite(name,args))throw new Error('write_disabled');if(name==='mizan_shell')this._shellArguments(args);}
- _guardKey(session=this.session){return this.guardSession??session;}
- _checkTaint(name,args,session,guardSession=this._guardKey(session)){const taint=this.taints.get(guardSession);if(this.policy.guard.mode==='off'||!taint)return;if(locksWhenTainted(name,args)||(taint==='suspect'&&EXTERNAL_SOURCES.has(name)))throw new Error('locked_after_untrusted_content');}
- _markTaint(name,result,session,guardSession=this._guardKey(session)){const mode=this.policy.guard.mode;if(mode==='off')return;const next=scanResult(result).hits.length?'suspect':mode==='external'&&EXTERNAL_SOURCES.has(name)?this.taints.get(guardSession)??'external':null;if(!next)return;if(this.taints.size>=1000&&!this.taints.has(guardSession))this.taints.delete(this.taints.keys().next().value);this.taints.set(guardSession,next);}
+ // AI-assisted fix (Claude): the lock belongs to one MCP session, so a new conversation starts unlocked. Requests
+ // without a session header (session === guardSession) see every lock of the grant, and their own locks apply to all.
+ _taintOf(session,guardSession=this.guardSession){const shared=guardSession===undefined?undefined:this.taints.get(session===guardSession?`any:${guardSession}`:guardSession),own=this.taints.get(session);return own==='suspect'||shared==='suspect'?'suspect':own??shared;}
+ _checkTaint(name,args,session,guardSession){const taint=this._taintOf(session,guardSession);if(this.policy.guard.mode==='off'||!taint)return;if(locksWhenTainted(name,args)||(taint==='suspect'&&EXTERNAL_SOURCES.has(name)))throw new Error('locked_after_untrusted_content');}
+ _markTaint(name,result,session,guardSession=this.guardSession){const mode=this.policy.guard.mode;if(mode==='off')return;const suspect=scanResult(result).hits.length>0;if(!suspect&&!(mode==='external'&&EXTERNAL_SOURCES.has(name)))return;for(const key of guardSession===undefined?[session]:[session,`any:${guardSession}`]){if(this.taints.size>=1000&&!this.taints.has(key))this.taints.delete(this.taints.keys().next().value);this.taints.set(key,suspect?'suspect':this.taints.get(key)??'external');}}
  // AI-assisted change (Claude): optional per-session call budgets (policy tools.limits).
  _spendBudget(name){
   const{perMinute:rate,limits}=this.policy.tools;
@@ -72,7 +75,7 @@ export class ToolEngine {
  _bounded(result){const max=this.policy.tools.maxResultChars;return{...result,content:result.content.map(item=>item.type==='text'&&item.text.length>max+4000?{...item,text:`${item.text.slice(0,max)}\n[cut: ${item.text.length-max} more characters. Ask for less.]`}:item)};}
  _count(name,started,error){const{usage}=this;usage.calls++;if(error)usage.errors++;usage.tools.set(name,(usage.tools.get(name)??0)+1);usage.recent.push({tool:name,at:new Date(started).toISOString(),ms:Date.now()-started,...(error?{error:error.slice(0,100)}:{})});if(usage.recent.length>KEPT_CALLS)usage.recent.shift();}
  async call(name,args={},context={}){
-  const t0=Date.now(),session=context.session??this.session,guardSession=context.guardSession??this._guardKey(session),definition=toolDefinitions().find(tool=>tool.name===name);let stage='preflight';
+  const t0=Date.now(),session=context.session??this.session,guardSession=context.guardSession??this.guardSession,definition=toolDefinitions().find(tool=>tool.name===name);let stage='preflight';
   // Verification must remain readable when the audit chain has been damaged.
   // Fail-closed still blocks appends; only this inspection may ignore that error.
   const auditWrite=event=>{try{this.audit?.write(event);}catch(e){if(name!=='mizan_audit_export'||args.action!=='verify'||!String(e.message).startsWith('audit_write_failed:'))throw e;}};
