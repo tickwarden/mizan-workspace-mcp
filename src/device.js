@@ -1,6 +1,5 @@
 // AI-written (Claude): OAuth 2.0 device authorization grant (RFC 8628) for local accounts,
 // ported from the hardtools device flow. For clients that cannot receive a browser redirect.
-import {PAGE_STYLE} from './page-style.js';
 import crypto from 'node:crypto';
 import {DurableMap} from './durable-map.js';
 
@@ -15,7 +14,7 @@ export function createDeviceFlow({state,accounts,audit,enabled,clientIp}){
  const prune=()=>pending.prune();
  function limited(req,bucket,max){const key=`${bucket}:${clientIp(req)}`,now=Date.now();let b=hits.get(key);if(!b||now-b.start>TTL){if(hits.size>10_000)hits.clear();b={n:0,start:now};hits.set(key,b);}return++b.n>max;}
  const send=(res,status,body)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(body));};
- function page(res,status,body){res.writeHead(status,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'same-origin','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"});res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mizan device sign-in</title><style>${PAGE_STYLE}</style><h1>Device sign-in</h1>${body}`);}
+ function page(res,status,body){res.writeHead(status,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'same-origin','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"});res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mizan device sign-in</title><style>body{font:16px system-ui;max-width:400px;margin:10vh auto;padding:1rem}input,button{font:inherit;width:100%;box-sizing:border-box;padding:.6rem;margin:.3rem 0}</style><h1>Device sign-in</h1>${body}`);}
  function findByUserCode(code){prune();const wanted=normal(code);return[...pending.values()].find(x=>x.userCode===wanted&&!x.grant);}
  function authorize(req,res,body,base){
   if(!enabled)return send(res,404,{error:'not_found'});
