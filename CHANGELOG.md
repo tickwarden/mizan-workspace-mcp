@@ -1,7 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.12.0 — 2027-01-01
 
+Written by AI (Claude and an Arena.ai agent).
+
+- Security: stricter checks for paths, hard links, restore destinations, network ports, reused refresh tokens and schedules.
+- Read-only policies also refuse changes to notes, workspaces, backups and share links; stopping and revoking stay possible.
+- A damaged audit log is no longer replaced under fail-closed: the server starts, and tool calls are refused until it is moved away.
+- A backup belongs to its workspace root and is not restored into another configured root.
 - The pages a browser shows (sign-in, accounts, device, input forms, admin console) share one stylesheet, `src/page-style.js`: light and dark themes, focus rings, button and link motion, and no motion with `prefers-reduced-motion`.
 - `mizan_new_environment` with `from_backup` reports `files` and `bytes` of the backup next to `restored` and `blocked`.
 - Removed `scripts/image-tools.sh` (it checked the old Docker image) and `mizan.config.example.json` (nothing referred to it; `mizan init` writes the starter policy).
