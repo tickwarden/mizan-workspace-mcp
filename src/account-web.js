@@ -1,5 +1,4 @@
 // AI-written (Claude): self-service account portal, ported from the hardtools settings pages.
-import {PAGE_STYLE} from './page-style.js';
 import {DurableMap} from './durable-map.js';
 import crypto from 'node:crypto';
 import {toolDefinitions} from './tools.js';
@@ -16,7 +15,7 @@ export function createAccountWeb({accounts,workspaceStore,policy,audit,enabled,o
  const signup=policy.oauth.signup;
  function page(res,status,title,body,headers={}){
   res.writeHead(status,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'same-origin','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",...headers});
-  res.end(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${PAGE_STYLE}</style><h1>${esc(title)}</h1>${body}</html>`);
+  res.end(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>:root{color-scheme:light dark}body{font:16px system-ui;max-width:640px;margin:6vh auto;padding:1rem}input,button{font:inherit;padding:.5rem;margin:.25rem 0;box-sizing:border-box}input:not([type=hidden]){width:100%}section{border:1px solid #8886;border-radius:12px;padding:1rem;margin:1rem 0}li{display:flex;justify-content:space-between;gap:1rem}ul{padding:0}</style><h1>${esc(title)}</h1>${body}</html>`);
  }
  const redirect=(res,location,headers={})=>{res.writeHead(303,{location,'cache-control':'no-store',...headers});res.end();};
  const cookieValue=req=>(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(`${COOKIE}=`))?.slice(COOKIE.length+1);

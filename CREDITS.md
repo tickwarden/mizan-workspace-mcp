@@ -45,3 +45,7 @@ Written by Claude (Anthropic): the fixes listed under "Unreleased" in CHANGELOG.
 
 The source changes reverted in 0fd826e are back, with their regressions fixed and unused imports removed.
 No tests were written or run locally.
+
+## Page styles restored (AI-written, Claude)
+
+The shared stylesheet from #53 was taken out and the earlier per-page CSS put back. Not checked in a browser.
