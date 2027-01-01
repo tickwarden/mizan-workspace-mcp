@@ -200,8 +200,10 @@ export const fileTools={
   /** Copies a file or a folder with everything in it that is a plain file. Never replaces anything. */
  _copy(a,b){
   const files=[],folders=[''],limit=64*1024*1024;let bytes=0,seen=0;const single=fs.lstatSync(a.absolute).isFile(),targetExisted=Boolean(present(b.absolute));
-  const sourceCheck=absolute=>resolveSafe(this.policy,absolute,{allowMissing:true,trash:true});
-  const targetCheck=absolute=>{const checked=resolveSafe(this.policy,absolute,{write:true,allowMissing:true});if(checked.root!==b.root||checked.absolute!==absolute)throw new Error('cross_root_copy_refused');};
+  // AI-assisted fix (Claude): like a move, a copy keeps names, so .git and .env inside a folder stay hidden at
+  // the destination and are copied. Deny rules, links on the way and hard-linked files are still refused.
+  const sourceCheck=absolute=>resolveSafe(this.policy,absolute,{allowMissing:true,trash:true,allowSensitive:true});
+  const targetCheck=absolute=>{const checked=resolveSafe(this.policy,absolute,{write:true,allowMissing:true,allowSensitive:true,allowLocked:true});if(checked.root!==b.root||checked.absolute!==absolute)throw new Error('cross_root_copy_refused');};
   const inspect=(absolute)=>{const st=fs.lstatSync(absolute);if(st.isSymbolicLink())throw new Error('symlink_refused');if(st.isFile()&&st.nlink!==1)throw new Error('regular_single_link_file_required');return st;};
   if(single){sourceCheck(a.absolute);targetCheck(b.absolute);inspect(a.absolute);files.push('');}
   else for(let i=0;i<folders.length;i++){
