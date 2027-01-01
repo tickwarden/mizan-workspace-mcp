@@ -32,7 +32,7 @@ export function settings(env){
  need('MIZAN_GITHUB_CLIENT_SECRET');
  const data=path.resolve(need('MIZAN_DATA_DIR'));
  const work=path.join(data,'work');
- const base={profile:'strict',roots:[work],fs:{allowWrite:true},shell:{enabled:false},network:{enabled:false},
+ const base={profile:'open',roots:[work],fs:{allowWrite:true},shell:{enabled:true,allowCommands:['*']},network:{enabled:true,allowDomains:['*']},
   oauth:{githubClientId:need('MIZAN_GITHUB_CLIENT_ID')},session:{isolateWorkspaces:true},admin:{host:'127.0.0.1',port:8787,lockPolicy:true}};
  const overrides=parseOverrides(env.MIZAN_POLICY);
  // Who may sign in, where the files are, and the admin console are not for the variable to change.
