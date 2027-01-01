@@ -126,7 +126,7 @@ export const sessionTools={
   if(action!=='create')throw new Error('unknown_schedule_action');
   const definition=this.definitions().find(t=>t.name===tool);if(!READ_ONLY.has(tool)||!definition)throw new Error('schedule_allows_read_only_tools_only');validateToolArguments(definition,args);
   if(delay_seconds===undefined&&every_seconds===undefined)throw new Error('delay_out_of_range: delay_seconds or every_seconds is required');if((times!==undefined||until!==undefined)&&every_seconds===undefined)throw new Error('every_seconds_required');if(save_to!==undefined){this._require('mizan_write');resolveSafe(this.policy,save_to,{write:true,allowMissing:true});}
-  if([...this.schedules.values()].filter(x=>x.status==='pending'&&owns(x)).length>=10)throw new Error('schedule_limit');for(const[old,row]of this.schedules)if(this.schedules.size>=50&&!['pending','running'].includes(row.status))this.schedules.delete(old);
+  if([...this.schedules.values()].filter(x=>x.status==='pending').length>=10)throw new Error('schedule_limit');for(const[old,row]of this.schedules)if(this.schedules.size>=50&&!['pending','running'].includes(row.status))this.schedules.delete(old);
   const now=Date.now(),wait=(delay_seconds??every_seconds)*1000,item={id:crypto.randomBytes(16).toString('hex'),tool,arguments:args,session:this.session,guardSession:this.guardSession,...(note?{note:cut(note,200)}:{}),...(every_seconds?{every_seconds,times:times??100}:{}),...(until===undefined?{}:{until}),...(save_to===undefined?{}:{save_to}),runs:0,created_at:new Date(now).toISOString(),due_at:new Date(now+wait).toISOString(),status:'pending',result:null,ends:now+HOUR};
   this.schedules.set(item.id,item);this._arm(item,wait);return{id:item.id,due_at:item.due_at,status:item.status};
  },

@@ -75,7 +75,7 @@ export function locksWhenTainted(name,args){
  return LOCKED_WHEN_TAINTED.has(name)&&!(LOOKING[name]?.includes(action)&&args.to_vars===undefined);
 }
 export const EXTERNAL_SOURCES=new Set(['mizan_fetch','mizan_fetch_html','mizan_image_search']);
-export const WRITE_TOOLS=new Set(['mizan_write','mizan_transfer_file','mizan_edit','mizan_mkdir','mizan_move','mizan_trash','mizan_restore','mizan_undo','mizan_empty_trash','mizan_workspace_restore','mizan_new_environment']);
+export const WRITE_TOOLS=new Set(['mizan_write','mizan_transfer_file','mizan_edit','mizan_mkdir','mizan_move','mizan_trash','mizan_restore','mizan_undo','mizan_empty_trash','mizan_workspace_restore']);
 export const SHELL_TOOLS=new Set(['mizan_shell','mizan_jobs']),FORM_TOOLS=new Set(['mizan_ask','mizan_user_input']),ACCOUNT_WORKSPACE_TOOLS=new Set(['mizan_workspace','mizan_new_environment']);
 
 function schemaType(value,type){if(type==='object')return value!==null&&typeof value==='object'&&!Array.isArray(value);if(type==='array')return Array.isArray(value);if(type==='integer')return Number.isSafeInteger(value);if(type==='number')return typeof value==='number'&&Number.isFinite(value);if(type==='null')return value===null;return typeof value===type;}
