@@ -195,21 +195,30 @@ export class WorkspaceBackups {
           if (!only && !includeDependencies && DEPENDENCIES.has(entry.name)) { skipped.push({ path: relative, reason: 'dependency folder; reinstall it, or pass include_dependencies:true' }); continue; }
           if (!only) dirs.push({ path: relative, mode });
           stack.push(relative);
-        } else if (st.isFile() && st.nlink === 1) files.push({ path: relative, mode, expected: st.size });
-        else skipped.push({ path: relative, reason: st.isFile() ? 'hard-linked file' : 'not a regular file' });
+        } else if (st.isFile()) files.push({ path: relative, mode, expected: st.size, links: st.nlink, inode: `${st.dev}:${st.ino}` });
+        else skipped.push({ path: relative, reason: 'not a regular file' });
       }
     }
-    const bytes = files.reduce((n, x) => n + x.expected, 0);
+    // AI-assisted fix (Claude): hard links are kept when every name of the file is in this scan. A link that also
+    // exists elsewhere (possibly outside the workspace) is left out. A partial scan (`only`) trusts its selection.
+    const seenNames = new Map();
+    for (const file of files) seenNames.set(file.inode, (seenNames.get(file.inode) ?? 0) + 1);
+    const kept = files.filter(file => {
+      if (only || file.links === seenNames.get(file.inode)) return true;
+      skipped.push({ path: file.path, reason: 'hard-linked file' });
+      return false;
+    });
+    const bytes = kept.reduce((n, x) => n + x.expected, 0);
     if (bytes > this.limits.bytes) throw new Error(`backup_too_large: the workspace holds ${mb(bytes)}, the limit is ${mb(this.limits.bytes)}`);
-    return { files, dirs, links, skipped };
+    return { files: kept, dirs, links, skipped };
   }
 
-  async _store(root, relative, disk) {
+  async _store(root, relative, disk, links = 1) {
     const file = path.join(root, relative), handle = await fsp.open(file, READ), temp = path.join(this.objects, `.tmp-${crypto.randomBytes(12).toString('hex')}`);
     try {
       assertInside(handle.fd, root);
       const st = await handle.stat();
-      if (!st.isFile() || st.nlink !== 1) throw new Error('backup_source_changed');
+      if (!st.isFile() || st.nlink > links) throw new Error('backup_source_changed');
       const keep = async (digest, size, place) => {
         const target = path.join(this.objects, digest);
         // Reuse a stored content only while it is intact; otherwise the damage would spread into the new backup.
@@ -239,8 +248,8 @@ export class WorkspaceBackups {
     const { files, dirs, links, skipped } = await this._scan(policy, root, { includeDependencies, only, exclude });
     if (!files.length && !links.length) throw new Error('workspace_is_empty: there is nothing to back up');
     const space = await fsp.statfs(this.ownerDir), disk = { free: space.bavail * space.bsize }, rows = [];
-    await eachLimit(files, 8, async ({ path: relative, mode }, index) => {
-      try { rows[index] = { path: relative, mode, ...await this._store(root, relative, disk) }; }
+    await eachLimit(files, 8, async ({ path: relative, mode, links: names }, index) => {
+      try { rows[index] = { path: relative, mode, ...await this._store(root, relative, disk, names) }; }
       catch (error) {
         if (error.code === 'ENOENT' || error.code === 'ELOOP') return; // deleted or replaced while the backup ran
         if (error.code === 'EACCES' || error.code === 'EPERM') { skipped.push({ path: relative, reason: 'not readable' }); return; }
