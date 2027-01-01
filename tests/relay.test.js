@@ -69,10 +69,10 @@ const BASE_ENV={MIZAN_RELAY_URL:RELAY,MIZAN_RELAY_SECRET:SECRET,MIZAN_ALLOWED_LO
 
 test('serve: MIZAN_POLICY changes the policy, while sign-in, folders and the admin console stay fixed',()=>{
  const plain=settings(BASE_ENV).policy;
- assert.equal(plain.profile,'strict');assert.equal(plain.shell.enabled,false);
- const changed=settings({...BASE_ENV,MIZAN_POLICY:JSON.stringify({profile:'balanced',shell:{enabled:true},roots:['/etc'],oauth:{signup:'open',allowedLogins:['*']},admin:{port:9999}})}).policy;
+ assert.equal(plain.profile,'open');assert.equal(plain.shell.enabled,true);assert.equal(plain.network.enabled,true);
+ const changed=settings({...BASE_ENV,MIZAN_POLICY:JSON.stringify({profile:'balanced',shell:{enabled:false},roots:['/etc'],oauth:{signup:'open',allowedLogins:['*']},admin:{port:9999}})}).policy;
  assert.equal(changed.profile,'balanced');
- assert.equal(changed.shell.enabled,true);
+ assert.equal(changed.shell.enabled,false);
  assert.equal(changed.roots.length,1);assert.notEqual(changed.roots[0],'/etc');
  assert.equal(changed.oauth.signup,'off');assert.deepEqual(changed.oauth.allowedLogins,['me']);
  assert.equal(changed.admin.port,8787);
