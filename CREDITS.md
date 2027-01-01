@@ -40,3 +40,8 @@ They are separate programs, not part of the npm package.
 Written by Claude (Anthropic): the fixes listed under "Unreleased" in CHANGELOG.md. In the code they are marked "AI-assisted fix (Claude)" or "AI-written (Claude)". The fixed code was not tested, and no person had reviewed it at the time of writing.
 
 - `.github/workflows/serve.yml`, step "Simulate mizan-workspace-mcp.dev": written with AI assistance (Claude).
+
+## Security changes reapplied and fixed (AI-written, Claude)
+
+The source changes reverted in 0fd826e are back, with their regressions fixed and unused imports removed.
+No tests were written or run locally.

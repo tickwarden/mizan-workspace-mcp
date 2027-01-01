@@ -2,11 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {DEPENDENCIES} from './backup.js';
-import {atomicWrite,sha256,isSensitivePath,stateDirectory,within} from './paths.js';
+import {atomicWrite,sha256,isSensitivePath,isTrashPath,resolveSafe,stateDirectory,within} from './paths.js';
 import {nameFilter} from './util.js';
 
 const ownerHash=owner=>sha256(Buffer.from(String(owner).toLowerCase()));
-const hidden=rel=>rel.split(/[\\/]+/).some(x=>x==='.mizan'||x==='.mizan-trash'||isSensitivePath(x));
+const hidden=rel=>rel.split(/[\\/]+/).some(x=>x==='.mizan'||x.toLowerCase()==='.mizan-trash'||isSensitivePath(x))||isTrashPath(rel);
 
 export class WorkspaceStore{
  constructor(root=stateDirectory()){this.root=path.resolve(root);fs.mkdirSync(this.root,{recursive:true,mode:0o700});const st=fs.lstatSync(this.root);if(!st.isDirectory()||st.isSymbolicLink())throw new Error('workspace_state_directory_unsafe');fs.chmodSync(this.root,0o700);this.base=path.join(this.root,'workspaces');this.index=path.join(this.root,'workspace-index');this.envs=path.join(this.root,'workspace-envs');for(const dir of [this.base,this.index,this.envs]){fs.mkdirSync(dir,{recursive:true,mode:0o700});const s=fs.lstatSync(dir);if(!s.isDirectory()||s.isSymbolicLink())throw new Error('workspace_store_directory_unsafe');fs.chmodSync(dir,0o700);}}
@@ -23,10 +23,10 @@ export class WorkspaceStore{
  _stats(root,skip=new Set(),all=false){let files=0,bytes=0,visited=0,partial=false;const stack=[root];while(stack.length){const dir=stack.pop();let st;try{st=fs.lstatSync(dir);}catch{continue;}if(!st.isDirectory()||st.isSymbolicLink())continue;let names=[];try{names=fs.readdirSync(dir);}catch{continue;}for(const name of names){if(++visited>10_000){partial=true;break;}const file=path.join(dir,name),rel=path.relative(root,file);if(!all&&hidden(rel)||skip.has(file))continue;let item;try{item=fs.lstatSync(file);}catch{continue;}if(item.isSymbolicLink())continue;if(item.isDirectory())stack.push(file);else if(item.isFile()&&item.nlink===1){files++;bytes+=item.size;}}if(partial)break;}return{files,bytes,partial};}
  list(owner,currentId,{stats=true,offset=0,limit=Infinity}={}){const who=ownerHash(owner),rows=[];let names=[];try{names=fs.readdirSync(this.index).filter(x=>/^[a-f0-9]{32}\.json$/.test(x));}catch{}for(const name of names){const id=name.slice(0,32);let row;try{row=this._load(id);}catch{continue;}if(!row||row.ownerHash!==who)continue;let root;try{root=this._envPath(row);const st=fs.lstatSync(root);if(!st.isDirectory()||st.isSymbolicLink())continue;}catch{continue;}rows.push({workspace_id:id,current:id===currentId,label:row.environments.find(x=>x.id===row.current)?.label||'workspace',last_used_at:row.lastUsedAt,...(stats?{stats:()=>this._stats(root,this._nested(row))}:{})});}return rows.sort((a,b)=>b.last_used_at.localeCompare(a.last_used_at)).slice(offset,offset+limit).map(({stats,...row})=>({...row,...stats?.()}));}
  count(owner){return this.list(owner,null,{stats:false}).length;}
- rotate(identity,owner,{label='fresh',carryFiles=false,carry,exclude,dryRun=false}={}){
+ rotate(identity,owner,{label='fresh',carryFiles=false,carry,exclude,dryRun=false,policy}={}){
   const opened=this.open(identity,owner),row=opened.record;if(row.environments.length>=64)throw new Error('workspace_environment_limit: delete one with mizan_workspace action:delete');this._label(label);
-  const previous=row.current,previousRoot=opened.root,env=crypto.randomBytes(8).toString('hex'),now=new Date().toISOString(),options={complete:true,carry,exclude};
-  if(dryRun)return{dry_run:true,label,previous_environment:previous,carried_files:carryFiles,...(carryFiles?this._copy(previousRoot,null,this._nested(row),options):{files:0,bytes:0})};
+  const previous=row.current,previousRoot=opened.root,env=crypto.randomBytes(8).toString('hex'),now=new Date().toISOString(),options={complete:true,carry,exclude,policy},nextPath=path.join(this.envs,row.id,env);
+  if(dryRun)return{dry_run:true,label,previous_environment:previous,carried_files:carryFiles,...(carryFiles?this._copy(previousRoot,nextPath,this._nested(row),{...options,dryRun:true}):{files:0,bytes:0})};
   row.environments.push({id:env,label,createdAt:now,external:true});const next=this._ensureRoot(row,env);let copied={files:0,bytes:0,skipped:0,partial:false};
   if(carryFiles)copied=this._copy(previousRoot,next,this._nested(row),options);row.current=env;row.lastUsedAt=now;this._save(row);
   return{id:row.id,root:next,environment:env,previous_environment:previous,label,carried_files:carryFiles,...copied};
@@ -44,11 +44,16 @@ export class WorkspaceStore{
  _nested(row){return new Set(row.environments.filter(x=>x.id!=='base'&&x.external!==true).map(x=>path.join(this._basePath(row.id),'envs',x.id)));}
  environments(identity,owner){const{record}=this.open(identity,owner);return record.environments.map(({id,label,createdAt})=>{let stats={files:0,bytes:0,partial:false};try{stats=this._stats(this._envPath(record,id),this._nested(record));}catch{}return{environment:id,label,created_at:createdAt,current:id===record.current,...stats};});}
  switchTo(identity,owner,env){const{record}=this.open(identity,owner),target=record.environments.find(x=>x.id===env);if(!target)throw new Error('workspace_environment_not_found');const root=this._ensureRoot(record,env);record.current=env;record.lastUsedAt=new Date().toISOString();this._save(record);return{id:record.id,root,environment:env,label:target.label};}
- adopt(identity,owner,sourceId,{pattern,dryRun=false}={}){const target=this.open(identity,owner);if(sourceId===target.id)throw new Error('cannot_adopt_current_workspace');const source=this._load(sourceId);if(!source||source.ownerHash!==target.ownerHash)throw new Error('workspace_not_found_or_not_owned');const sourceRoot=this._envPath(source),st=fs.lstatSync(sourceRoot);if(!st.isDirectory()||st.isSymbolicLink())throw new Error('workspace_source_unsafe');return{...(dryRun?{dry_run:true}:{}),source_workspace_id:sourceId,target_workspace_id:target.id,...this._copy(sourceRoot,target.root,this._nested(source),{carry:pattern===undefined?undefined:[pattern],dryRun})};}
+ adopt(identity,owner,sourceId,{pattern,dryRun=false,policy}={}){const target=this.open(identity,owner);if(sourceId===target.id)throw new Error('cannot_adopt_current_workspace');const source=this._load(sourceId);if(!source||source.ownerHash!==target.ownerHash)throw new Error('workspace_not_found_or_not_owned');const sourceRoot=this._envPath(source),st=fs.lstatSync(sourceRoot);if(!st.isDirectory()||st.isSymbolicLink())throw new Error('workspace_source_unsafe');return{...(dryRun?{dry_run:true}:{}),source_workspace_id:sourceId,target_workspace_id:target.id,...this._copy(sourceRoot,target.root,this._nested(source),{carry:pattern===undefined?undefined:[pattern],dryRun,policy})};}
  /** Never overwrites. `complete` keeps hidden files such as .git and .env: the copy stays in the same workspace.
   * `carry` takes only matching files. Without `target`, or with `dryRun`, it only counts. */
- _copy(source,target,skip=new Set(),{complete=false,carry,exclude,dryRun=!target}={}){
+ _copy(source,target,skip=new Set(),{complete=false,carry,exclude,dryRun=!target,policy}={}){
   const wanted=carry?nameFilter(carry):()=>true,left=nameFilter(exclude);
+  const sourcePolicy=policy?{...policy,roots:[source]}:null,targetPolicy=policy&&target?{...policy,roots:[target]}:null;
+  // Environment clones stay in the same account workspace, so their documented
+  // hidden-file behavior remains intact. Deny rules still apply recursively;
+  // adopt/carry copies use the ordinary sensitive-path checks as well.
+  const blocked=(rel,write=false)=>{const scoped=write?targetPolicy:sourcePolicy;if(!scoped)return false;try{resolveSafe(scoped,rel,{write,allowMissing:true,trash:!write,...(complete?{allowSensitive:true,allowLocked:true}:{})});return false;}catch{return true;}};
   const MAX_FILES=5000,MAX_BYTES=64*1024*1024,read=fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0),create=fs.constants.O_WRONLY|fs.constants.O_CREAT|fs.constants.O_EXCL|(fs.constants.O_NOFOLLOW??0);
   let files=0,bytes=0,skipped=0,partial=false,visited=0;const queue=[''],dependencies=[];
   // Level by level, so that the project's own files come before whatever is deep inside it.
@@ -56,9 +61,9 @@ export class WorkspaceStore{
    const folder=queue[at];let entries;try{const st=fs.lstatSync(path.join(source,folder));if(!st.isDirectory())throw new Error('not_a_directory');entries=fs.readdirSync(path.join(source,folder),{withFileTypes:true});}catch{skipped++;continue;}
    for(const entry of entries){
     const rel=folder?`${folder}/${entry.name}`:entry.name,src=path.join(source,rel),dst=target?path.join(target,rel):null;if(left(rel))continue;
-    if(skip.has(src)||complete&&rel==='.mizan-trash')continue;
+    if(skip.has(src)||complete&&isTrashPath(rel))continue;
     if(++visited>MAX_FILES){partial=true;break;}
-    if(!complete&&hidden(rel)||!entry.isDirectory()&&!entry.isFile()){skipped++;continue;}
+    if(blocked(rel)||blocked(rel,true)||!complete&&hidden(rel)||!entry.isDirectory()&&!entry.isFile()){skipped++;continue;}
     if(entry.isDirectory()){
      if(DEPENDENCIES.has(entry.name)){skipped++;dependencies.push(rel);continue;}
      // With `carry` only the folders that hold something are made.

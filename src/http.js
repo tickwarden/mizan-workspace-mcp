@@ -6,7 +6,6 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {promisify} from 'node:util';
 import {scrypt as scryptCb,timingSafeEqual} from 'node:crypto';
-import {fileURLToPath} from 'node:url';
 import {checkPolicyFile,validatePolicy,lintPolicy} from './policy.js';
 import {AuditLog} from './audit.js';
 import {ToolEngine} from './tools.js';
@@ -169,7 +168,7 @@ session={sub:grant.sub,login:grant.login,grantSession:grant.session,protocol:neg
      const fallback=!basePolicy.session.isolateWorkspaces||lc?'shared':'grant',identity=session.sub,engineIdentity=`${session.sub}:${session.grantSession}:${fallback}`;
     // With isolateWorkspaces:false every signed-in account works directly in the configured folders.
     const isolated=basePolicy.session.isolateWorkspaces,workspace=isolated?workspaceStore.open(identity,session.sub):null,policy=isolated?{...basePolicy,roots:[workspace.root]}:basePolicy;
-    let engine=engines.get(engineIdentity);if(engine){Object.assign(engine,{policy,session:sessionId||fallback,shareBaseUrl:resourceBase,inputBaseUrl:resourceBase});engine.refreshPreferences();}else{const perAudit=new AuditLog(path.join(stateDir(),'audit',auditName(engineIdentity)),basePolicy.audit);const scopedAudit={write:event=>{perAudit.write(event);audit.write({...event,scope:sha(engineIdentity).slice(0,12)});},checkpoint:()=>perAudit.checkpoint(),export:limit=>perAudit.export(limit),tail:count=>perAudit.tail(count),get file(){return perAudit.file;}/* AI-assisted fix (Claude): audit_export tail, summary and verify need these */};engine=new ToolEngine(policy,scopedAudit,{owner:session.sub,session:sessionId||fallback,shareOwner:engineIdentity,shares,shareBaseUrl:resourceBase,inputs,inputOwner:engineIdentity,inputBaseUrl:resourceBase,workspaceStore:isolated?workspaceStore:null,workspaceIdentity:identity,workspaceId:workspace?.id??null});engines.set(engineIdentity,engine);engineGrants.set(engineIdentity,session.grantSession);}
+    let engine=engines.get(engineIdentity);if(engine){Object.assign(engine,{policy,session:sessionId||session.grantSession,shareBaseUrl:resourceBase,inputBaseUrl:resourceBase});engine.refreshPreferences();}else{const perAudit=new AuditLog(path.join(stateDir(),'audit',auditName(engineIdentity)),basePolicy.audit);const scopedAudit={write:event=>{perAudit.write(event);audit.write({...event,scope:sha(engineIdentity).slice(0,12)});},checkpoint:()=>perAudit.checkpoint(),export:limit=>perAudit.export(limit),tail:count=>perAudit.tail(count),get file(){return perAudit.file;}/* AI-assisted fix (Claude): audit_export tail, summary and verify need these */};engine=new ToolEngine(policy,scopedAudit,{owner:session.sub,session:sessionId||session.grantSession,guardSession:session.grantSession,shareOwner:engineIdentity,shares,shareBaseUrl:resourceBase,inputs,inputOwner:engineIdentity,inputBaseUrl:resourceBase,workspaceStore:isolated?workspaceStore:null,workspaceIdentity:identity,workspaceId:workspace?.id??null});engines.set(engineIdentity,engine);engineGrants.set(engineIdentity,session.grantSession);}
     const result=await handleJsonRpc(engine,body);if(result===null){res.writeHead(202);return res.end();}const responseHeaders={'mcp-protocol-version':session.protocol||negotiated};if(sessionId)responseHeaders['mcp-session-id']=sessionId;return json(res,200,result,responseHeaders);
    }
    if(u.pathname==='/oauth/authorize'){
@@ -236,10 +235,9 @@ session={sub:grant.sub,login:grant.login,grantSession:grant.session,protocol:neg
      const access=random(32),refresh=random(48);g.accessHash=sha(access);g.refreshHash=sha(refresh);g.codeHash=undefined;g.usedCode=sha(code);g.usedAt=Date.now();g.expires=Date.now()+3600_000;g.refreshExpires=Date.now()+30*24*60*60*1000;g.created=Date.now();state.save();return json(res,200,{access_token:access,token_type:'Bearer',expires_in:3600,refresh_token:refresh,scope:'mcp'});
     }
     if(b.get('grant_type')==='refresh_token'){
-     const old=b.get('refresh_token')||'',g=state.refresh(old),replaced=g?null:state.replaced(old);
-     // Two copies of one token are in use, and the thief may hold the current one: both have to sign in again. Within a
-     // minute it is more likely the client itself, which sent the same request twice.
-     if(replaced&&replaced.clientId===b.get('client_id')&&Date.now()-replaced.replacedAt>60_000){endSession(replaced.session);audit.write({type:'oauth_refresh_reused'});}
+     const old=b.get('refresh_token')||'',g=state.refresh(old),retired=g?null:state.retired(old),replaced=retired?.grant;
+     // Check every retained generation, not just the immediately previous token.
+     if(replaced&&replaced.clientId===b.get('client_id')&&Date.now()-retired.replacedAt>60_000){endSession(replaced.session);audit.write({type:'oauth_refresh_reused'});}
      if(!g||g.clientId!==b.get('client_id')||!live(g)||(g.accountVersion===undefined&&g.sub!==`github:${String(g.login).toLowerCase()}`))return json(res,400,{error:'invalid_grant'});const access=random(32),refresh=random(48);state.rotate(g,{access,refresh});return json(res,200,{access_token:access,token_type:'Bearer',expires_in:3600,refresh_token:refresh,scope:'mcp'});
     }
     return json(res,400,{error:'unsupported_grant_type'});

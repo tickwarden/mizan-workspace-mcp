@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import {compileGlob} from './glob.js';
 
 const SECRET=/(^|\/)(\.git|\.env(?:\.[^/]+)?|\.npmrc|\.netrc|\.pypirc|\.git-credentials|id_(?:rsa|ed25519|ecdsa|dsa)[^/]*|\.ssh|\.aws|\.gnupg|\.kube|\.docker)(\/|$)|\.(?:pem|key|p12|pfx|kdbx)$/i;
-export const isSensitivePath=value=>SECRET.test(value);
+export const isSensitivePath=value=>SECRET.test(String(value??'').replace(/\\/g,'/'));
 const LOCKED=/(^|\/)(\.git|\.mizan)(\/|$)|(^|\/)\.mcp\.json$/i;
 /** Where Mizan keeps accounts, workspaces and logs. */
 export const stateDirectory=()=>path.resolve(process.env.MIZAN_STATE_DIR||path.join(os.homedir(),'.mizan'));
@@ -16,6 +16,8 @@ export const within=(a,b)=>{const r=path.relative(a,b);return r===''||(r!=='..'&
 export const relativeFor=(root,file)=>path.relative(root,file).split(path.sep).join('/')||'.';
 // AI-assisted change (Claude): deny rules cover whole subtrees. See CREDITS.md.
 const TRASH=/(^|\/)\.mizan-trash(\/|$)/i;
+/** One normalized, case-insensitive trash predicate for every filesystem tool. */
+export const isTrashPath=value=>TRASH.test(String(value??'').replace(/\\/g,'/'));
 const compiled=new Map();
 function denyRule(pattern){
   let rule=compiled.get(pattern);
@@ -25,13 +27,15 @@ function denyRule(pattern){
 export function isDeniedPath(policy,relative,write=false){
   const patterns=write?policy.fs.denyWrite:[...policy.fs.denyRead,...policy.fs.sensitiveGlobs];
   if(!patterns.length)return false;
-  const parts=relative.split('/'),prefixes=parts.map((_,i)=>parts.slice(0,i+1).join('/'));
+  const parts=String(relative).replace(/\\/g,'/').split('/'),prefixes=parts.map((_,i)=>parts.slice(0,i+1).join('/'));
   return patterns.some(pattern=>{const rule=denyRule(pattern);return prefixes.some(prefix=>rule(prefix));});
 }
 // Moving or trashing must not relocate a denied file or folder, or one with denied descendants, out from under its rule.
 export function assertMovable(policy,{root,absolute,relative=relativeFor(root,absolute)}){
+  if(isDeniedPath(policy,relative,false)||isSensitivePath(relative)||isTrashPath(relative))throw new Error('denied_read_path');
+  // AI-assisted fix (Claude): secrets stay hidden by their own name after a move, so a folder holding .git or .env
+  // may be moved or trashed. Only deny rules need the walk through the folder.
   if(!policy.fs.denyRead.length&&!policy.fs.denyWrite.length&&!policy.fs.sensitiveGlobs.length)return;
-  if(isDeniedPath(policy,relative,false))throw new Error('denied_read_path');
   if(!fs.lstatSync(absolute).isDirectory())return;
   const stack=[absolute];let seen=0;
   while(stack.length){
@@ -60,20 +64,27 @@ export function assertDestination(policy,source,target){
   }
 }
 
-export function resolveSafe(policy,input,{write=false,allowMissing=false,allowRoot=false,trash=false}={}) {
+export function resolveSafe(policy,input,{write=false,allowMissing=false,allowRoot=false,trash=false,allowSensitive=false,allowLocked=false}={}) {
   if(typeof input!=='string'||!input||input.includes('\0'))throw new Error('invalid_path');
   const absolute=path.resolve(path.isAbsolute(input)?input:path.join(policy.roots[0],input));
-  const root=policy.roots.find(r=>within(r,absolute)); if(!root)throw new Error('outside_roots');
-  const relative=relativeFor(root,absolute); if(relative==='.'&&!allowRoot)throw new Error('root_operation_refused');
-  // AI-written (Claude): `trash` lets reading and copying reach the trash. Writing there stays refused.
-  if(TRASH.test(relative)&&(!trash||write))throw new Error('protected_path');
-  if(SECRET.test(relative))throw new Error(write?'protected_path':'sensitive_path');
-  if(isDeniedPath(policy,relative,write))throw new Error(write?'denied_write_path':'denied_read_path');
-  if(write&&LOCKED.test(relative))throw new Error('protected_path');
-  let cursor=root;
-  if(relative!=='.')for(const [i,part] of relative.split('/').entries()){
+  // The most specific root is the one whose relative name is returned. Every
+  // containing root still applies its own deny rules: choosing the first root
+  // would otherwise let a nested root bypass a rule written for that root.
+  const containing=policy.roots.filter(candidate=>within(candidate,absolute)).sort((a,b)=>b.length-a.length);
+  if(!containing.length)throw new Error('outside_roots');
+  const root=containing[0],relative=relativeFor(root,absolute);if(relative==='.'&&!allowRoot)throw new Error('root_operation_refused');
+  for(const candidate of containing){
+    const rel=relativeFor(candidate,absolute);if(rel==='.')continue;
+    // `trash` lets reading and copying reach the trash. Writing there stays refused.
+    if(isTrashPath(rel)&&(!trash||write))throw new Error('protected_path');
+    if(!allowSensitive&&SECRET.test(rel))throw new Error(write?'protected_path':'sensitive_path');
+    if(isDeniedPath(policy,rel,write))throw new Error(write?'denied_write_path':'denied_read_path');
+    if(write&&!allowLocked&&LOCKED.test(rel))throw new Error('protected_path');
+  }
+  let cursor=root;const parts=relative==='.'?[]:relative.split('/');
+  for(const [i,part] of parts.entries()){
     cursor=path.join(cursor,part);
-    try { const st=fs.lstatSync(cursor); if(st.isSymbolicLink())throw new Error('symlink_refused'); if(i<relative.split('/').length-1&&!st.isDirectory())throw new Error('not_a_directory'); }
+    try { const st=fs.lstatSync(cursor); if(st.isSymbolicLink())throw new Error('symlink_refused'); if(i<parts.length-1&&!st.isDirectory())throw new Error('not_a_directory'); }
     catch(e){if(e.code==='ENOENT'&&allowMissing)break;if(e.code==='ENOENT')throw new Error('not_found');throw e;}
   }
   return {root,absolute,relative};

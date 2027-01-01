@@ -5,7 +5,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {atomicWrite,relativeFor,resolveSafe} from './paths.js';
 import {page,slice} from './excerpt.js';
-import {onlyOne} from './util.js';
 
 const MAX_NEW_FILES=50;
 /** Tells whether two files hold the same bytes, without loading them. */
@@ -25,7 +24,7 @@ export const environmentTools={
  },
  _rotateEnvironment({label='fresh',carryFiles=false,carry,exclude,keepVars=false}={}){
   if(!this.workspaceStore)throw new Error('workspace_store_unavailable');
-  const rotated=this.workspaceStore.rotate(this.workspaceIdentity,this.owner,{label,carryFiles,carry,exclude});this.policy={...this.policy,roots:[rotated.root]};const cleared=this._clearInteractiveState({keepVars});
+  const rotated=this.workspaceStore.rotate(this.workspaceIdentity,this.owner,{label,carryFiles,carry,exclude,policy:this.policy});this.policy={...this.policy,roots:[rotated.root]};const cleared=this._clearInteractiveState({keepVars});
   this.audit?.write({type:'workspace_environment_rotated',workspace_id:rotated.id,environment:rotated.label,carried_files:carryFiles});return{...rotated,...cleared};
  },
  /** The files of a folder, by their path in it. */
@@ -36,10 +35,10 @@ export const environmentTools={
   if(action==='list'){const workspaces=store.list(this.owner,this.workspaceId,{offset,limit:20}),total=store.count(this.owner),next=offset+workspaces.length;return{workspaces,...(next<total?{total,next_offset:next}:{})};}
   if(action==='current'){const current=store.open(...who);return{workspace_id:current.id,root:current.root,current:true,environment:current.record.current,label:current.record.environments.find(x=>x.id===current.record.current)?.label||'workspace'};}
   if(action==='environments'){const{shown,rest}=page(store.environments(...who),{offset});return{environments:shown,...rest};}
-  if(action==='adopt'){change();if(!workspace_id)throw new Error('workspace_id_required');return store.adopt(...who,workspace_id,{pattern,dryRun:dry_run});}
-  if(action==='rename'){if(!label)throw new Error('label_required');return store.rename(...who,environment,label);}
+  if(action==='adopt'){change();if(!workspace_id)throw new Error('workspace_id_required');return store.adopt(...who,workspace_id,{pattern,dryRun:dry_run,policy:this.policy});}
+  if(action==='rename'){change();if(!label)throw new Error('label_required');return store.rename(...who,environment,label);}
   if(action==='switch'){
-   if(!environment)throw new Error('environment_required');const next=store.switchTo(...who,environment);this.policy={...this.policy,roots:[next.root]};const cleared=this._clearInteractiveState();
+   change();if(!environment)throw new Error('environment_required');const next=store.switchTo(...who,environment);this.policy={...this.policy,roots:[next.root]};const cleared=this._clearInteractiveState();
    this.audit?.write({type:'workspace_environment_switched',workspace_id:next.id,environment:next.label});return{...next,...cleared};
   }
   if(action==='delete'){change();if(!environment)throw new Error('environment_required');const result=store.deleteEnvironment(...who,environment,confirm&&!dry_run);if(result.deleted)this.audit?.write({type:'workspace_environment_deleted',environment:result.label});return result;}
@@ -72,16 +71,20 @@ export const environmentTools={
    const max=this.policy.tools.maxResultChars,{part,...rest}=slice(file.bytes.toString('utf8'),offset,max,max);return{...facts,...(rest.next_index?{next_offset:rest.next_index,total_chars:rest.total_chars}:{}),text:part};
   }
   if(action==='diff'){
-   const{changed,deleted,added,...facts}=await this.backups.diff(this.policy,backup_id),{shown,rest}=page([...changed.map(x=>({changed:x})),...deleted.map(x=>({deleted:x})),...added.map(x=>({added:x}))],{offset});
+   const{changed,deleted,added,...facts}=await this.backups.diff(this.policy,backup_id,{restoreRoot:this._ownRoot()}),{shown,rest}=page([...changed.map(x=>({changed:x})),...deleted.map(x=>({deleted:x})),...added.map(x=>({added:x}))],{offset});
    return{...facts,changed:changed.length,deleted:deleted.length,added:added.length,files:shown,...rest};
   }
   const selected=root?roots.find(candidate=>path.resolve(candidate)===path.resolve(root)):roots[0];if(!selected)throw new Error('root_must_match_configured_root');
   return this.backups.create(this.policy,selected,{includeDependencies:include_dependencies,exclude,note});
  },
+ /** AI-assisted fix (Claude): an account's workspace changes its folder with each environment, so its backups follow
+  *  the current one. Configured roots (null here) still have to match the backup. */
+ _ownRoot(){return this.workspaceStore?this.policy.roots[0]:null;},
  async _mizan_workspace_restore({backup_id,confirm=false,only_missing=false,paths,exclude,to,keep_newer=false,trash_extra=false,list=false}){
-  if(to!==undefined&&trash_extra)throw new Error('choose_one_of: to, trash_extra');let place;
-  if(to!==undefined){const r=resolveSafe(this.policy,to,{write:true,allowMissing:true});if(fs.existsSync(r.absolute)&&!fs.statSync(r.absolute).isDirectory())throw new Error('not_a_directory');place=r.relative;}
-  const result=await this.backups.restore(this.policy,backup_id,{confirm,onlyMissing:only_missing,paths,exclude,to:place,keepNewer:keep_newer,trashExtra:trash_extra,list});
+  if(to!==undefined&&trash_extra)throw new Error('choose_one_of: to, trash_extra');
+  // The backup determines its root. Destination validation happens in the
+  // backup layer, against that same root, rather than against roots[0].
+  const result=await this.backups.restore(this.policy,backup_id,{confirm,onlyMissing:only_missing,paths,exclude,to,keepNewer:keep_newer,trashExtra:trash_extra,list,restoreRoot:this._ownRoot()});
   if(!trash_extra||!confirm)return result;
   // Files that the backup does not have go to the trash, as one step of the journal.
   const{extra,extra_paths:names,...rest}=result,left=[];
@@ -97,10 +100,10 @@ export const environmentTools={
    const place=path.posix.normalize(name);if(place==='.'||checked.some(x=>x.place===place||x.place.startsWith(`${place}/`)||place.startsWith(`${x.place}/`)))throw new Error(`files_do_not_fit_together: ${name}`);resolveSafe(this.policy,place,{write:true,allowMissing:true});checked.push({place,data});
   }
   const backup=from_backup?await this.backups.verify(this.policy.roots,from_backup):null;
-  if(dry_run)return{...this.workspaceStore.rotate(this.workspaceIdentity,this.owner,{label,carryFiles,carry,exclude,dryRun:true}),...(backup?{from_backup:{files:backup.files,bytes:backup.bytes}}:{}),...(rows.length?{new_files:checked.map(x=>x.place)}:{}),...(keep_vars?{}:{variables_to_clear:this._liveVars().size}),reset_temp};
+  if(dry_run)return{...this.workspaceStore.rotate(this.workspaceIdentity,this.owner,{label,carryFiles,carry,exclude,dryRun:true,policy:this.policy}),...(backup?{from_backup:{files:backup.files,bytes:backup.bytes}}:{}),...(rows.length?{new_files:checked.map(x=>x.place)}:{}),...(keep_vars?{}:{variables_to_clear:this._liveVars().size}),reset_temp};
   const result=this._rotateEnvironment({label,carryFiles,carry,exclude,keepVars:keep_vars});
   if(reset_temp)result.temp_reset=resetScratchTmp(stateDirectory(),this.owner);
-  if(backup){const{restored,blocked}=await this.backups.restore(this.policy,from_backup,{confirm:true});result.from_backup={files:backup.files,bytes:backup.bytes,restored,blocked};}
+  if(backup){const{restored,blocked}=await this.backups.restore(this.policy,from_backup,{confirm:true,restoreRoot:this.policy.roots[0]});result.from_backup={files:backup.files,bytes:backup.bytes,restored,blocked};}
   for(const{place,data}of checked){const r=resolveSafe(this.policy,place,{write:true,allowMissing:true});this._folders(r.root,path.dirname(r.absolute));atomicWrite(r.absolute,data,{overwrite:fs.existsSync(r.absolute),root:r.root});}
   return{...result,...(checked.length?{new_files:checked.length}:{})};
  },

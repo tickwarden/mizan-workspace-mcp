@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {assertDestination,assertMovable,atomicWrite,isSensitivePath,looksLikeCredential,pinned,readRegular,relativeFor,resolveSafe,sha256,within} from './paths.js';
+import {assertDestination,assertMovable,atomicWrite,looksLikeCredential,pinned,readRegular,relativeFor,resolveSafe,sha256,within} from './paths.js';
 import {compileGlob} from './glob.js';
 import {RegexSearch} from './regex-search.js';
 import {walkWorkspace} from './gitignore.js';
@@ -74,8 +74,9 @@ export const fileTools={
  /** Writes a file and notes it in the journal of the running step. */
  _store(note,r,data,old,mode){atomicWrite(r.absolute,data,{overwrite:old!==null,root:r.root,mode});note({kind:'write',path:r.absolute,old,created:old===null,afterHash:sha256(data)});},
  /** Files that other tools write on the side follow the rules of mizan_write. */
- _saveTo(input,data){
-  this._require('mizan_write');const r=resolveSafe(this.policy,input,{write:true,allowMissing:true}),bytes=Buffer.from(data);this._checkContent(bytes);needFolder(r.absolute);
+ _saveTo(input,data,context={}){
+  this._require('mizan_write');const session=context.session??this.session,guardSession=context.guardSession??this.guardSession;this._checkTaint('mizan_write',{path:input},session,guardSession);
+  const r=resolveSafe(this.policy,input,{write:true,allowMissing:true}),bytes=Buffer.from(data);this._checkContent(bytes);needFolder(r.absolute);
   this._step('mizan_write',note=>this._store(note,r,bytes,this._content(r)));return{path:r.relative,bytes:bytes.length};
  },
  /** Creates a folder with its parents and returns the ones that are new, the outermost first. */
@@ -196,15 +197,28 @@ export const fileTools={
   }});
   return result;
  },
- /** Copies a file or a folder with everything in it that is a plain file. Never replaces anything. */
+  /** Copies a file or a folder with everything in it that is a plain file. Never replaces anything. */
  _copy(a,b){
-  const files=[],folders=[''],limit=64*1024*1024;let bytes=0,seen=0;const single=fs.lstatSync(a.absolute).isFile();
-  if(single)files.push('');else for(let i=0;i<folders.length;i++)for(const entry of fs.readdirSync(path.join(a.absolute,folders[i]),{withFileTypes:true})){if(++seen>this.policy.fs.maxEntries)throw new Error('folder_too_large_to_copy');const inside=path.join(folders[i],entry.name);if(entry.isDirectory())folders.push(inside);else if(entry.isFile())files.push(inside);}
-  for(const inside of files)bytes+=fs.lstatSync(path.join(a.absolute,inside)).size;if(bytes>limit)throw new Error('more_than_64_mb_to_copy');
+  const files=[],folders=[''],limit=64*1024*1024;let bytes=0,seen=0;const single=fs.lstatSync(a.absolute).isFile(),targetExisted=Boolean(present(b.absolute));
+  const sourceCheck=absolute=>resolveSafe(this.policy,absolute,{allowMissing:true,trash:true});
+  const targetCheck=absolute=>{const checked=resolveSafe(this.policy,absolute,{write:true,allowMissing:true});if(checked.root!==b.root||checked.absolute!==absolute)throw new Error('cross_root_copy_refused');};
+  const inspect=(absolute)=>{const st=fs.lstatSync(absolute);if(st.isSymbolicLink())throw new Error('symlink_refused');if(st.isFile()&&st.nlink!==1)throw new Error('regular_single_link_file_required');return st;};
+  if(single){sourceCheck(a.absolute);targetCheck(b.absolute);inspect(a.absolute);files.push('');}
+  else for(let i=0;i<folders.length;i++){
+   const folder=path.join(a.absolute,folders[i]);sourceCheck(folder);targetCheck(path.join(b.absolute,folders[i]));
+   for(const entry of fs.readdirSync(folder,{withFileTypes:true})){
+    if(++seen>this.policy.fs.maxEntries)throw new Error('folder_too_large_to_copy');const inside=path.join(folders[i],entry.name),source=path.join(a.absolute,inside),target=path.join(b.absolute,inside);
+    // AI-assisted fix (Claude): links and special files in a folder are left out, not a reason to refuse the copy.
+    if(!entry.isDirectory()&&!entry.isFile())continue;
+    sourceCheck(source);targetCheck(target);const st=inspect(source);
+    if(st.isDirectory())folders.push(inside);else files.push(inside);
+   }
+  }
+  for(const inside of files)bytes+=inspect(path.join(a.absolute,inside)).size;if(bytes>limit)throw new Error('more_than_64_mb_to_copy');
   try{
    if(!single)for(const inside of folders)pinned(b.root,path.join(b.absolute,inside),dir=>fs.mkdirSync(dir,{mode:0o700}));
-   for(const inside of files)pinned(a.root,path.join(a.absolute,inside),source=>pinned(b.root,path.join(b.absolute,inside),target=>{if(!fs.lstatSync(source).isFile())throw new Error('path_changed_during_operation');fs.copyFileSync(source,target,fs.constants.COPYFILE_EXCL);}));
-  }catch(e){fs.rmSync(b.absolute,{recursive:true,force:true});throw e;}
+   for(const inside of files)pinned(a.root,path.join(a.absolute,inside),source=>pinned(b.root,path.join(b.absolute,inside),target=>{const st=inspect(source);if(!st.isFile())throw new Error('path_changed_during_operation');fs.copyFileSync(source,target,fs.constants.COPYFILE_EXCL);}));
+  }catch(e){if(!targetExisted)fs.rmSync(b.absolute,{recursive:true,force:true});throw e;}
  },
  _mizan_transfer_file({action='copy',source_path,dest_path,overwrite=false,if_hash,max_bytes,mkdirp=false,pattern,newest=false,source_hash,rename_existing=false,skip_same=false,dry_run=false}){
   const{sources}=this.policy.transfer;if(action==='sources')return{sources:listSources(sources,{pattern}),max_bytes:this.policy.fs.maxWriteBytes};
@@ -234,7 +248,7 @@ export const fileTools={
  async _mizan_search({pattern,path:input='.',fixed=true,case_sensitive=false,max_results=50,respect_gitignore=true,glob,exclude,context=0,files_only=false,count=false,whole_word=false}){
   if(!pattern||pattern.length>2000)throw new Error('invalid_pattern');onlyOne({files_only,count},'files_only','count');
   const r=resolveSafe(this.policy,input,{allowRoot:true}),fold=text=>case_sensitive?text:text.toLowerCase(),needle=fold(pattern),wanted=glob===undefined?()=>true:nameFilter([glob]),left=nameFilter(exclude);
-  const budget=Date.now()+5000,limit=Math.min(max_results,500),scan=this._walk(r,respect_gitignore),found=[],short=files_only||count;let visited=0,total=0;
+  const budget=Date.now()+5000,limit=Math.min(max_results,500),scan=this._walk(r,respect_gitignore),found=[];let visited=0,total=0;
   const regex=fixed&&!whole_word?null:new RegexSearch(whole_word?wholeWord(fixed?escapeRegex(pattern):pattern):pattern,case_sensitive?'':'i');
   try{for(const file of scan.items){
    if(found.length>=limit||Date.now()>budget)break;if(scan.folders.has(file))continue;const rel=relativeFor(r.root,file);if(!wanted(rel)||left(rel))continue;if(++visited%50===0)await new Promise(setImmediate);
