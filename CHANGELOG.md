@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Folder copy includes `.git` and `.env` again; pending schedules are capped at 50 per sign-in; a read-only policy can dry-run `mizan_new_environment` (AI-written, Claude).
 - The browser pages have their earlier styles again; the shared stylesheet `src/page-style.js` is removed (AI-written, Claude).
 
 ## 0.12.0 — 2027-01-01

@@ -47,7 +47,7 @@ export class AuditLog {
     try{complete=lastLineEnd(fd,st.size);torn=st.size-complete;checked=verifyLines(fileLines(fd,complete));if(st.size&&complete===0)checked={ok:false,entries:0,reason:'incomplete trailing entry',brokenAt:0};}finally{fs.closeSync(fd);}
     if(!checked.ok){
       // AI-assisted fix (Claude): the server still starts and the log can be verified, but nothing is appended,
-      // so every tool call fails closed until the damaged file is moved away.
+      // so every tool call fails closed until the damaged file is moved away and the server is restarted.
       if(this.failClosed){this.damaged=`audit_file_damaged: ${checked.reason} at entry ${checked.brokenAt}`;console.error(`mizan: ${this.damaged}`);this._mark(st);return;}
       // Recovery mode is explicit and never used by the default fail-closed policy.
       const sealed=`${this.file}.broken-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;

@@ -49,3 +49,7 @@ No tests were written or run locally.
 ## Page styles restored (AI-written, Claude)
 
 The shared stylesheet from #53 was taken out and the earlier per-page CSS put back. Not checked in a browser.
+
+## Review of 85d7d4a (AI-written, Claude)
+
+Three changes reverted and reapplied with fixes: folder copy, the schedule limit and the read-only dry run. No tests were written.
