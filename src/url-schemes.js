@@ -5,7 +5,9 @@ import {compileGlob} from './glob.js';
 
 const PATTERN=/^[a-z*][a-z0-9+.*-]*(?::(?:\/\/)?)?$/i;
 export const validSchemePattern=value=>PATTERN.test(value);
-const FOUND=[/([a-z][a-z0-9+.-]*):\/\//gi,/(?<![a-z0-9+.-])(javascript|vbscript):/gi,/(?<![a-z0-9+.-])(data):(?=[a-z0-9.+-]*[\/;,])/gi];
+// AI-written fix (Claude): the first pattern may only start where a run of scheme characters starts. Starting at every
+// letter took quadratic time on a long text without "://" and stalled the server.
+const FOUND=[/(?<![a-z0-9+.-])[0-9+.-]*([a-z][a-z0-9+.-]*):\/\//gi,/(?<![a-z0-9+.-])(javascript|vbscript):/gi,/(?<![a-z0-9+.-])(data):(?=[a-z0-9.+-]*[\/;,])/gi];
 export function checkSchemes(allow,texts){
   const rules=allow.map(value=>compileGlob(value.toLowerCase().replace(/:(\/\/)?$/,''),{paths:false}));
   for(const text of texts)for(const pattern of FOUND)for(const match of String(text).matchAll(pattern)){

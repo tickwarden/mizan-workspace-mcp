@@ -55,3 +55,5 @@ The shared stylesheet from #53 was taken out and the earlier per-page CSS put ba
 Three changes reverted and reapplied with fixes: folder copy, the schedule limit and the read-only dry run. No tests were written.
 
 ## Shell isolation, URL schemes and stored secrets (AI-written, Claude)
+
+URL scheme check: the quadratic scan that could stall the server was fixed (AI-written, Claude). No tests were run.
