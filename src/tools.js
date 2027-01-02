@@ -49,7 +49,7 @@ export class ToolEngine {
  _unavailable(name){
   if(this.disabled.has(name))return'tool_disabled';
   if(WRITE_TOOLS.has(name)&&!this.policy.fs.allowWrite)return'write_disabled';
-  if(SHELL_TOOLS.has(name)){if(!this.policy.shell.enabled)return'shell_disabled';if(isolationOf(this.policy)==='unavailable')return'shell_sandbox_unavailable';}
+  if(SHELL_TOOLS.has(name)){if(!this.policy.shell.enabled)return'shell_disabled';const isolation=isolationOf(this.policy);if(isolation==='unavailable'||isolation==='none'&&this.workspaceStore&&this.policy.shell.sandbox==='auto')return'shell_sandbox_unavailable';/* AI-assisted change (Claude): accounts never share an open shell */}
   if(EXTERNAL_SOURCES.has(name)&&!this.policy.network.enabled)return'network_disabled';
   if(FORM_TOOLS.has(name)&&!this.inputBaseUrl)return'interactive_tools_require_http';
   if(name==='mizan_transfer_file'&&!this.policy.transfer.sources.length)return'transfer_sources_not_configured';

@@ -49,6 +49,11 @@ jobs:
           node deploy/actions/state.js restore "$RUNNER_TEMP/in/state.bin" "$MIZAN_DATA_DIR"
           touch "$RUNNER_TEMP/restored"
 
+      # AI-written (Claude): accounts get a shell only inside bubblewrap.
+      - name: Install the shell sandbox
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Serve
         id: serve
         env:

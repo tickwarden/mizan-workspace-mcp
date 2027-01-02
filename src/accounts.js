@@ -7,7 +7,9 @@ import {promisify} from 'node:util';
 import {atomicWrite,stateDirectory} from './paths.js';
 
 const scrypt=promisify(crypto.scrypt), USER=/^[a-z0-9][a-z0-9_.-]{2,31}$/, MAX_ACCOUNTS=200, MAX_FAILS=8, LOCK_MS=10*60_000;
-const PARAMS={N:16384,r:8,p:1,maxmem:64*1024*1024};
+// AI-assisted change (Claude): a costlier hash for new passwords; older records keep theirs until the next sign-in.
+const PARAMS={N:65536,r:8,p:2,maxmem:128*1024*1024},OLD_PARAMS={N:16384,r:8,p:1,maxmem:64*1024*1024};
+const paramsOf=account=>account?.kdf===2?PARAMS:OLD_PARAMS;
 const name=value=>String(value??'').trim().toLowerCase();
 const FAILS=new Map(); // shared, so an unlock reaches the sign-in path
 const newConnector=()=>crypto.randomBytes(24).toString('base64url');
@@ -27,15 +29,20 @@ export function passwordProblem(user,password){
 export class LocalAccounts{
   constructor(stateDir=stateDirectory()){this.dir=path.resolve(stateDir);this.file=path.join(this.dir,'local-accounts.json');}
   // Re-read every time so CLI changes apply to a running server. A corrupt file throws (fail closed).
-  _load(){try{const st=fs.lstatSync(this.file);if(!st.isFile()||st.nlink!==1)throw new Error('accounts_file_unsafe');const data=JSON.parse(fs.readFileSync(this.file,'utf8'));if(!Array.isArray(data.users)||!Array.isArray(data.invites))throw new Error('accounts_file_invalid');return data;}catch(e){if(e.code==='ENOENT')return{users:[],invites:[]};throw e;}}
-  _save(data){fs.mkdirSync(this.dir,{recursive:true,mode:0o700});atomicWrite(this.file,Buffer.from(JSON.stringify(data,null,2)+'\n'),{overwrite:fs.existsSync(this.file)});}
+  _load(){try{const st=fs.lstatSync(this.file);if(!st.isFile()||st.nlink!==1)throw new Error('accounts_file_unsafe');const data=JSON.parse(fs.readFileSync(this.file,'utf8'));if(!Array.isArray(data.users)||!Array.isArray(data.invites))throw new Error('accounts_file_invalid');for(const row of data.users)if(row.sealed){row.connector=this._open(row.sealed);delete row.sealed;}return data;}catch(e){if(e.code==='ENOENT')return{users:[],invites:[]};throw e;}}
+  _save(data){fs.mkdirSync(this.dir,{recursive:true,mode:0o700});const stored={...data,users:data.users.map(({connector,...row})=>connector?{...row,sealed:this._seal(connector)}:row)};atomicWrite(this.file,Buffer.from(JSON.stringify(stored,null,2)+'\n'),{overwrite:fs.existsSync(this.file)});}
+  // AI-written (Claude): the personal URL key signs in like a password, so it is not stored as plain text. The key file
+  // lies beside the accounts: this protects a copy of the accounts file alone, not of the whole state folder.
+  _key(){const file=path.join(this.dir,'accounts.key');if(!fs.existsSync(file)){fs.mkdirSync(this.dir,{recursive:true,mode:0o700});try{atomicWrite(file,crypto.randomBytes(32),{mode:0o600});}catch(e){if(e.code!=='EEXIST')throw e;}}const key=fs.readFileSync(file);if(key.length!==32)throw new Error('accounts_key_invalid');return key;}
+  _seal(text){const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',this._key(),iv),body=Buffer.concat([cipher.update(text,'utf8'),cipher.final()]);return Buffer.concat([iv,cipher.getAuthTag(),body]).toString('base64url');}
+  _open(sealed){const raw=Buffer.from(sealed,'base64url'),decipher=crypto.createDecipheriv('aes-256-gcm',this._key(),raw.subarray(0,12),{authTagLength:16});decipher.setAuthTag(raw.subarray(12,28));return decipher.update(raw.subarray(28),undefined,'utf8')+decipher.final('utf8');}
   list(){return this._load().users.map(({user,createdAt})=>({user,created_at:new Date(createdAt).toISOString()}));}
   firstVisitorMayRegister(){const data=this._load();return!data.users.length&&!data.removed?.length;}
   // AI-written fix (Claude): a removed name cannot be created again.
   reserved(user){return Boolean(this._load().removed?.includes(name(user)));}
   // Changes whenever the password changes or the account is recreated; grants are bound to it.
   version(user){return this._load().users.find(x=>x.user===name(user))?.version??null;}
-  async _secret(password){const salt=crypto.randomBytes(16).toString('base64url');return{salt,hash:(await scrypt(String(password),salt,64,PARAMS)).toString('base64url'),version:crypto.randomBytes(12).toString('hex')};}
+  async _secret(password){const salt=crypto.randomBytes(16).toString('base64url');return{salt,hash:(await scrypt(String(password),salt,64,PARAMS)).toString('base64url'),kdf:2,version:crypto.randomBytes(12).toString('hex')};}
   async create(user,password,{invite,onlyIfEmpty=false}={}){
     const id=name(user);if(!USER.test(id))throw new Error('invalid_username');
     const problem=passwordProblem(id,password);if(problem)throw new Error(problem);
@@ -56,8 +63,10 @@ export class LocalAccounts{
     // AI-assisted fix (Claude): forget the oldest entry only; clearing all would let a flood of names lift every lock.
     if(FAILS.size>10_000)FAILS.delete(FAILS.keys().next().value);
     FAILS.set(key,{count:(fail&&fail.until>now?fail.count:0)+1,until:now+LOCK_MS,version:account?.version});
-    const actual=await scrypt(String(password??''),account?.salt??'no-such-account',64,PARAMS);
-    if(account&&crypto.timingSafeEqual(actual,Buffer.from(account.hash,'base64url'))){FAILS.delete(key);return true;}
+    const actual=await scrypt(String(password??''),account?.salt??'no-such-account',64,account?paramsOf(account):PARAMS);
+    if(account&&crypto.timingSafeEqual(actual,Buffer.from(account.hash,'base64url'))){FAILS.delete(key);
+      if(account.kdf!==2){const{salt,hash,kdf}=await this._secret(password),data=this._load(),row=data.users.find(x=>x.user===id);if(row&&row.version===account.version){Object.assign(row,{salt,hash,kdf});this._save(data);}}
+      return true;}
     return false;
   }
   // Whoever had the old password could also see the personal URL, so that is replaced with it.

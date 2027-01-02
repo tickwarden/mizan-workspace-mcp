@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The URL scheme check no longer takes quadratic time on long shell input (AI-written, Claude).
+- `shell.allowSchemes` limits the URL schemes in shell input; an empty list cuts the sandbox network. The sandbox now mounts the system read-only and hides `/run` and credential files; accounts get no shell without a sandbox. Passwords use a costlier scrypt and personal URL keys are encrypted at rest (AI-written, Claude).
 - Folder copy includes `.git` and `.env` again; pending schedules are capped at 50 per sign-in; a read-only policy can dry-run `mizan_new_environment` (AI-written, Claude).
 - The browser pages have their earlier styles again; the shared stylesheet `src/page-style.js` is removed (AI-written, Claude).
 
