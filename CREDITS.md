@@ -53,3 +53,5 @@ The shared stylesheet from #53 was taken out and the earlier per-page CSS put ba
 ## Review of 85d7d4a (AI-written, Claude)
 
 Three changes reverted and reapplied with fixes: folder copy, the schedule limit and the read-only dry run. No tests were written.
+
+## Shell isolation, URL schemes and stored secrets (AI-written, Claude)

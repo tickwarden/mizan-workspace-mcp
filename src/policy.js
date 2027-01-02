@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {validSchemePattern} from './url-schemes.js';
 import path from 'node:path';
 import os from 'node:os';
 import {toolDefinitions} from './tools.js';
@@ -21,7 +22,7 @@ function withoutRetired(raw) {
 }
 const ALLOWED = {
   fs: new Set(['maxReadBytes','maxWriteBytes','maxEntries','allowWrite','denyRead','denyWrite','sensitiveGlobs','persistUndo']),
-  shell: new Set(['enabled','allowCommands','timeoutMs','maxOutputBytes','maxConcurrent','envAllow','backgroundTimeoutMs','denyCommands','denyArgs','container','sandbox']),
+  shell: new Set(['enabled','allowCommands','timeoutMs','maxOutputBytes','maxConcurrent','envAllow','backgroundTimeoutMs','denyCommands','denyArgs','container','sandbox','allowSchemes']),
   network: new Set(['enabled','allowDomains','denyDomains','schemes','ports','maxBytes','timeoutMs']),
   audit: new Set(['file','failClosed','maxBytes','rotate']),
   oauth: new Set(['githubClientId','githubScopes','allowedLogins','allowedEmails','requireVerifiedEmail','redirectUris','localAccounts','signup','connectorSignIn']),
@@ -58,7 +59,7 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
   const p={
     profile:raw.profile ?? DEFAULTS.profile, roots:canonical,
     fs:{maxReadBytes:DEFAULTS.maxReadBytes,maxWriteBytes:DEFAULTS.maxWriteBytes,maxEntries:DEFAULTS.maxEntries,allowWrite:DEFAULTS.allowWrite,denyRead:[],denyWrite:[],sensitiveGlobs:[],persistUndo:true,...(raw.fs??{})},
-    shell:{enabled:DEFAULTS.shellEnabled,allowCommands:[],denyCommands:[],denyArgs:[],timeoutMs:DEFAULTS.shellTimeoutMs,maxOutputBytes:DEFAULTS.shellOutputBytes,maxConcurrent:2,backgroundTimeoutMs:600_000,sandbox:'auto',envAllow:['PATH','HOME','LANG','LC_ALL','TERM'],...(raw.shell??{}),container:{enabled:false,https:false,image:'node:22-alpine',memoryMb:512,cpus:1,pidsLimit:128,...(raw.shell?.container??{})}},
+    shell:{enabled:DEFAULTS.shellEnabled,allowCommands:[],denyCommands:[],denyArgs:[],timeoutMs:DEFAULTS.shellTimeoutMs,maxOutputBytes:DEFAULTS.shellOutputBytes,maxConcurrent:2,backgroundTimeoutMs:600_000,sandbox:'auto',allowSchemes:raw.profile==='open'?['*://']:['https://'],envAllow:['PATH','HOME','LANG','LC_ALL','TERM'],...(raw.shell??{}),container:{enabled:false,https:false,image:'node:22-alpine',memoryMb:512,cpus:1,pidsLimit:128,...(raw.shell?.container??{})}},
     network:{enabled:false,allowDomains:[],denyDomains:['localhost','*.localhost','*.local','*.internal'],schemes:['https'],ports:[443],maxBytes:1_048_576,timeoutMs:10_000,...(raw.network??{})},
     audit:{file:null,failClosed:DEFAULTS.auditFailClosed,maxBytes:64*1024*1024,rotate:true,...(raw.audit??{})},
     oauth:{githubScopes:[...DEFAULTS.githubScopes],allowedLogins:[],allowedEmails:[],requireVerifiedEmail:false,redirectUris:[],localAccounts:false,signup:'invite',connectorSignIn:true,...(raw.oauth??{})},
@@ -89,7 +90,8 @@ export function validatePolicy(raw, {cwd=process.cwd()}={}) {
    if(c.memoryMb<16||c.memoryMb>16384||c.cpus>32||c.pidsLimit>4096)throw new Error('shell.container limits out of range');}
   if(typeof p.shell.container.https!=='boolean')throw new Error('shell.container.https must be a boolean');
   if(p.shell.container.https&&(!p.shell.container.enabled||!p.network.enabled||!p.network.allowDomains?.length))throw new Error('shell.container.https requires shell.container.enabled, network.enabled and network.allowDomains');
-  for (const k of ['allowCommands','envAllow']) stringArray(p.shell[k],`shell.${k}`);
+  for (const k of ['allowCommands','envAllow','allowSchemes']) stringArray(p.shell[k],`shell.${k}`);
+  for(const value of p.shell.allowSchemes)if(!validSchemePattern(value))throw new Error(`shell.allowSchemes: ${value} is not a scheme such as https:// or *://`);
   for (const k of ['allowDomains','denyDomains']) stringArray(p.network[k],`network.${k}`);
   for (const k of ['allowedLogins','allowedEmails','githubScopes','redirectUris']) stringArray(p.oauth[k],`oauth.${k}`);
   stringArray(p.tools.disabled,'tools.disabled');

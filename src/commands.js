@@ -6,6 +6,7 @@ import {spawn} from 'node:child_process';
 import {looksLikeCredential,readRegular,resolveSafe,sha256,stateDirectory} from './paths.js';
 import {checkCommand,checkVariable} from './shell-rules.js';
 import {isolationOf,sandboxCommand} from './sandbox.js';
+import {checkSchemes} from './url-schemes.js';
 import {containerCommand,killContainer} from './container.js';
 import {openEgress} from './egress.js';
 import {Output,outputs} from './excerpt.js';
@@ -77,6 +78,7 @@ export const commandTools={
    checkCommand(shell,words);
   }
   for(const[name,value]of Object.entries(env)){checkVariable(shell,name);if(typeof value!=='string'||value.includes('\0')||Buffer.byteLength(value)>MAX_VALUE)throw new Error(`invalid_variable_value: ${name}`);}
+  checkSchemes(shell.allowSchemes,[...commands.flat(),...Object.values(env),stdin??'']); // AI-assisted change (Claude)
   const directory=resolveSafe(this.policy,cwd,{allowRoot:true});if(!fs.statSync(directory.absolute).isDirectory())throw new Error('cwd_is_not_a_directory');
   if(timeout_ms>cap)throw new Error('timeout_exceeds_policy');
   if(max_output_bytes>shell.maxOutputBytes)throw new Error('output_limit_exceeds_policy');
@@ -115,6 +117,7 @@ export const commandTools={
   // When a form expires, its secrets are no longer masked in the output. A background command could outlive it.
   if(background&&inherit_user_input)throw new Error('background_cannot_inherit_user_input');if(grep==='')throw new Error('grep_is_empty');
   const env={...this._shellEnvironment(inherit_vars,inherit_user_input),...extra},{container}=this.policy.shell,box=container.enabled?`mizan-${crypto.randomBytes(8).toString('hex')}`:null;
+  checkSchemes(this.policy.shell.allowSchemes,Object.values(inherit_vars.length?Object.fromEntries(Object.entries(env).filter(([name])=>inherit_vars.includes(name))):{}));
   if(this.shellActive>=this.policy.shell.maxConcurrent)throw new Error('shell_concurrency_limit');
   let egress=null,run,child,released=false;const release=()=>{if(released)return;released=true;this.shellActive--;egress?.close();};
   this.shellActive++;
